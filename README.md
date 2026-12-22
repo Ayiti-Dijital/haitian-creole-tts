@@ -71,6 +71,10 @@ python3 -m voice.prepare            # reads data/raw/clip_0001.wav, ... and writ
 python3 -m voice.dashboard --demo   # http://localhost:8000 with pretend numbers
 ```
 
+## Credits
+
+Everyone who helps is named in [`CREDITS.md`](CREDITS.md), with the name they choose.
+
 ## License
 
 Code: Apache-2.0 (see `LICENSE`). The voice model and the recordings get their own licenses when they exist.

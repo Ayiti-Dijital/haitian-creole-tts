@@ -42,13 +42,12 @@ Recordings (`data/`) and training runs (`runs/`) never go into git.
 The voice learns on top of an open French voice. The program downloads it once (849 MB).
 
 ```bash
-pip install -r voice/requirements-train.txt    # about 1 GB
 python3 -m voice.train --minutes 60            # or press "Start training" in the studio
 python3 -m voice.speak "Bonjou, kijan ou ye?"  # writes speech.wav; --base uses the French starting voice
 python3 -m voice.export                        # one file for websites and phones
 ```
 
-It needs at least 10 good recordings to start and several hundred for a good voice. It saves when you stop it, and
+Run `./start.sh` once before: it installs what is needed. It needs at least 10 good recordings to start and several hundred for a good voice. It saves when you stop it, and
 continues from there the next time.
 
 | File | What |
@@ -75,11 +74,11 @@ sounds) and Listen (mark the words the AI says wrong). Everything stays on your 
 The app needs Node `^22.22.3`, `^24.15.0` or `>=26` and pnpm.
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r voice/requirements.txt
-(cd studio && pnpm install && pnpm build)
-python3 -m voice.studio             # http://localhost:8000
+./start.sh     # prepares Python and Angular, then opens http://localhost:8000
 ```
+
+The first start downloads about 1 GB. Ctrl+C stops the studio. For the other commands on this page, run
+`source .venv/bin/activate` once in each new terminal.
 
 Texts are saved in `script/pilot.tsv`, pronunciations in `lexicon/exceptions.tsv` (commit both) and recordings in
 `data/raw/` (never in git). Trials appear when the training saves `runs/<run>/samples/step_<step>_<clip>.wav`.
@@ -88,8 +87,6 @@ To work on the app itself, run `pnpm start` in `studio/` while `voice.studio` is
 ## Recordings and dashboard
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r voice/requirements.txt
 python3 -m voice.prepare            # reads data/raw/clip_0001.wav, ... and writes data/prepared/report.html
 python3 -m voice.dashboard --demo   # http://localhost:8000 with pretend numbers
 ```

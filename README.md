@@ -4,6 +4,9 @@ Open Kreyòl (Haitian Creole) text-to-speech, built from scratch: our own alphab
 trained only on consented recordings, and a small offline runtime. The models are named after Haitian birds: the
 first is **Wanga Nègès**, later ones Pipirit and Jako.
 
+**Plan for v0.1 (January 2027):** a first preview, fine-tuned from an existing open voice. The voice trained from
+scratch follows as v1.0.
+
 **Status:** step 1 of the roadmap – Kreyòl language foundation. No recordings and no model yet.
 
 ## Roadmap
@@ -26,6 +29,9 @@ first is **Wanga Nègès**, later ones Pipirit and Jako.
 | `lexicon/exceptions.tsv` | words the rules read wrong (our own entries only, never copied from a dictionary) |
 | `lexicon/*_draft.tsv` | generated review lists (words from our own texts, numbers) |
 | `tools/build_review_sheets.py` | rebuilds the review lists |
+| `script/pilot.tsv` | the first 10 sentences to record |
+| `voice/prepare.py` | checks the recordings, makes spectrograms and a report you can open |
+| `voice/dashboard.py` | live training dashboard in the browser |
 | `lessons/` | small programs that explain how the model learns; start with `python3 lessons/01_durations.py` |
 
 Recordings (`data/`) and training runs (`runs/`) never go into git.
@@ -36,6 +42,15 @@ No packages needed, Python 3.12 or newer:
 
 ```bash
 python3.12 -m unittest discover -s tests
+```
+
+## Recordings and dashboard
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r voice/requirements.txt
+python3 -m voice.prepare            # reads data/raw/clip_0001.wav, ... and writes data/prepared/report.html
+python3 -m voice.dashboard --demo   # http://localhost:8000 with pretend numbers
 ```
 
 ## License

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wanga Nègès training</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1230);--ink:light-dark(#161c3b,#eef1ff);--soft:light-dark(#4a5170,#b4bde0);--line:light-dark(#d5d9e8,#2c3868);--a:light-dark(#d21034,#ff6f86);--b:light-dark(#2f4596,#8fa6ff)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{background:#12246b;color:#fff;padding:28px max(5vw,16px)}main{padding:24px max(5vw,16px)}
+h1{margin:0;font:700 36px/1.1 Georgia,serif}h2{font:700 24px Georgia,serif;margin:32px 0 8px}
+#nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px;margin-top:24px}
+#nums b{display:block;font-size:28px;font-variant-numeric:tabular-nums}
+.bar{height:12px;border-radius:6px;background:#3c4f9c;margin-top:20px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#f2a20c}
+svg{display:block;width:100%;height:320px}.key{color:var(--soft)}.key b:first-child{color:var(--a)}.key b:last-child{color:var(--b)}
+.s{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;border-top:1px solid var(--line);padding:10px 0}audio{flex:1 1 260px}
+</style>
+<header><h1 id="name">Waiting for training</h1><div id="state" role="status">No run found yet.</div>
+<div id="nums"></div><div class="bar"><i id="bar"></i></div></header>
+<main><h2>Is it learning?</h2>
+<p class="key">Lower is better. <b>Training</b>: sentences it practises. <b>Check</b>: sentences it never practises. If Check rises while Training falls, it is only memorising.</p>
+<svg id="chart" role="img" aria-label="Loss by training step"></svg>
+<h2>How does it sound?</h2><div id="samples"></div></main>
+<script>
+const $=id=>document.getElementById(id);let shown='',last=null;
+const time=s=>s<3600?Math.max(1,Math.round(s/60))+' min':s<172800?(s/3600).toFixed(1)+' h':(s/86400).toFixed(1)+' days';
+function chart(m){
+  const w=$('chart').clientWidth,h=320,top=Math.max(...m.flatMap(r=>[r.loss,r.check_loss??0]))*1.05||1,end=m.at(-1).step;
+  const line=(k,c)=>`<polyline fill="none" stroke="var(--${c})" stroke-width="2" points="${m.filter(r=>r[k]!=null).map(r=>`${50+(w-60)*r.step/end},${h-30-(h-45)*r[k]/top}`).join(' ')}"/>`;
+  const text=(x,y,t)=>`<text x="${x}" y="${y}" text-anchor="end" fill="var(--soft)" font-size="14">${t}</text>`;
+  $('chart').innerHTML=[0,.5,1].map(f=>{const y=h-30-(h-45)*f;return `<line x1="50" x2="${w-10}" y1="${y}" y2="${y}" stroke="var(--line)"/>`+text(44,y+5,(top*f).toFixed(1))}).join('')+line('loss','a')+line('check_loss','b')+text(w-10,h-8,'step '+end);
+}
+function show(d){
+  const m=d.metrics,r=m.at(-1);if(!r)return;
+  $('name').textContent=d.name==='demo'?'Demo with pretend numbers':'Wanga Nègès: '+d.name;
+  // Speed from the last stretch only, so that a pause does not spoil it.
+  const old=m[Math.max(0,m.length-20)],speed=r.time>old.time?(r.step-old.step)/(r.time-old.time):0;
+  const done=d.steps&&r.step>=d.steps,quiet=d.now-r.time;
+  $('state').textContent=done?'Finished.':quiet>600?`No news for ${time(quiet)}. Paused or stopped?`:'Training now.';
+  const nums=[['Step',r.step.toLocaleString()+(d.steps?' of '+d.steps.toLocaleString():'')],['Training loss',r.loss.toFixed(1)],['Check loss',r.check_loss?.toFixed(1)??'none yet'],['Time left',done?'0':d.steps&&speed?'about '+time((d.steps-r.step)/speed):'unknown']];
+  $('nums').replaceChildren(...nums.map(([k,v])=>{const e=document.createElement('div'),b=document.createElement('b');b.textContent=v;e.append(k,b);return e}));
+  $('bar').style.width=d.steps?Math.min(100,100*r.step/d.steps)+'%':0;chart(m);
+  const key=d.name+d.samples.join();if(key===shown&&$('samples').childNodes.length)return;shown=key;
+  $('samples').replaceChildren(...(d.samples.length?d.samples.map(n=>{const e=document.createElement('div'),a=document.createElement('audio');e.className='s';a.controls=true;a.preload='none';e.append(n.replace('.wav','').replaceAll('_',' '),a);
+    fetch('/samples/'+encodeURIComponent(n)).then(r=>r.blob()).then(b=>a.src=URL.createObjectURL(b));return e}):['Test sentences appear here as soon as the training saves some.']));
+}
+async function load(){try{last=await(await fetch('/data')).json();show(last)}catch{$('state').textContent='The dashboard program is not running.'}}
+load();setInterval(load,5000);addEventListener('resize',()=>last&&show(last));
+</script>
+</html>

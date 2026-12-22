@@ -5,6 +5,8 @@
 It runs only on this computer. The app shows the sentences of script/pilot.tsv,
 saves corrected texts there and corrected pronunciations in
 lexicon/exceptions.tsv, and saves recordings in data/raw/ (never in git).
+The page "Sons" checks the sounds of lexicon/sounds.json; its answers and
+recordings stay in data/studio.json and data/sounds/.
 """
 
 import argparse
@@ -23,7 +25,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from kreyol.g2p import TOKEN, load_lexicon, word_to_phones
+from kreyol.g2p import TOKEN, load_lexicon, text_to_phones, word_to_phones
 from kreyol.normalize import normalize_text
 from kreyol.phones import PHONES, PUNCTUATION
 from voice.dashboard import handler, newest_run, read_run
@@ -43,11 +45,18 @@ def write(path: Path, content: str | bytes) -> None:
     draft.replace(path)
 
 
+def need_wav(data: bytes) -> None:
+    if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        raise ValueError("The recording is not a WAV file.")
+
+
 class Studio:
     def __init__(self, root: Path = ROOT):
         self.script = root / "script" / "pilot.tsv"
         self.lexicon_file = root / "lexicon" / "exceptions.tsv"
+        self.sounds_file = root / "lexicon" / "sounds.json"
         self.raw = root / "data" / "raw"
+        self.sound_takes = root / "data" / "sounds"
         self.reviews_file = root / "data" / "studio.json"
         self.runs = root / "runs"
         self.app = root / "studio" / "dist" / "studio" / "browser"
@@ -112,8 +121,7 @@ class Studio:
 
     def record(self, name: str, wav: bytes, text: str) -> None:
         self.text_of(name)
-        if wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
-            raise ValueError("The recording is not a WAV file.")
+        need_wav(wav)
         path = self.raw / name
         if path.is_file():  # keep the earlier take
             write(self.raw.parent / "takes" / f"{path.stem}-{time.time_ns()}.wav", path.read_bytes())
@@ -137,6 +145,36 @@ class Studio:
         if sounds:
             lines.append(f"{word}\t{' '.join(sounds)}\t# corrected in the studio")
         write(self.lexicon_file, "\n".join(lines) + "\n")
+
+    def sounds(self) -> list[dict]:
+        """The sounds and rules to check, each with the answer of the person."""
+        lexicon, answers = load_lexicon(self.lexicon_file), self.reviews().get("sounds", {})
+        found = []
+        for sound in json.loads(self.sounds_file.read_text(encoding="utf-8")):
+            words = [{**w, "phones": " ".join(text_to_phones(w["word"], lexicon))} for w in sound["words"]]
+            take = self.sound_takes / f"{sound['id']}.wav"
+            found.append({**sound, "words": words, "verdict": "", "note": "", **answers.get(sound["id"], {}),
+                          "version": str(take.stat().st_mtime_ns) if take.is_file() else ""})
+        return found
+
+    def need_sound(self, name: str) -> None:
+        if name not in [sound["id"] for sound in self.sounds()]:
+            raise KeyError(name)
+
+    def judge_sound(self, name: str, change: dict) -> None:
+        """Save the verdict, the note, or both."""
+        self.need_sound(name)
+        if change.get("verdict", "") not in ("", "good", "wrong"):
+            raise ValueError("Choose good or wrong.")
+        reviews = self.reviews()
+        answer = reviews.setdefault("sounds", {}).setdefault(name, {})
+        answer.update({key: str(change[key])[:500] for key in ("verdict", "note") if key in change})
+        write(self.reviews_file, json.dumps(reviews, ensure_ascii=False, indent=1))
+
+    def record_sound(self, name: str, wav: bytes) -> None:
+        self.need_sound(name)
+        need_wav(wav)
+        write(self.sound_takes / f"{name}.wav", wav)
 
     def trials(self) -> list[dict]:
         run = newest_run(self.runs)
@@ -235,6 +273,11 @@ def studio_handler(studio: Studio) -> type:
                 self.answer(studio.trials)
             elif path == "/api/training":
                 self.answer(studio.training)
+            elif path == "/api/sounds":
+                self.answer(studio.sounds)
+            elif match := re.fullmatch(r"/api/sounds/([a-z-]+)/recording", path):
+                file = studio.sound_takes / f"{match[1]}.wav"
+                self.reply(file.read_bytes(), "audio/wav") if file.is_file() else self.send_error(404)
             elif match := re.fullmatch(r"/api/clips/([^/]+)/recording", path):
                 file = studio.raw / match[1]
                 known = match[1] in dict(read_script(studio.script)) and file.is_file()
@@ -278,6 +321,9 @@ def studio_handler(studio: Studio) -> type:
                 if match := re.fullmatch(r"/api/clips/([^/]+)/recording", path):
                     studio.record(match[1], body, unquote(self.headers.get("X-Text", "")))
                     return studio.clips()
+                if match := re.fullmatch(r"/api/sounds/([a-z-]+)/recording", path):
+                    studio.record_sound(match[1], body)
+                    return studio.sounds()
                 if path in ("/api/training/start", "/api/training/stop"):
                     studio.start() if path.endswith("start") else studio.stop()
                     return studio.training()
@@ -290,6 +336,9 @@ def studio_handler(studio: Studio) -> type:
                     studio.edit(match[1], data["text"], bool(data["checked"]))
                 elif path == "/api/words":
                     studio.pronounce(data["word"], data["phones"])
+                elif match := re.fullmatch(r"/api/sounds/([a-z-]+)", path):
+                    studio.judge_sound(match[1], data)
+                    return studio.sounds()
                 elif match := re.fullmatch(r"/api/trials/([^/]+)", path):
                     studio.judge(match[1], data["verdict"], data["note"], data["words"])
                     return studio.trials()

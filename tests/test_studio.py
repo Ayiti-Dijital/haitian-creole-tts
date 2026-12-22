@@ -57,6 +57,32 @@ class StudioTest(unittest.TestCase):
         self.assertEqual(self.call("/api/clips/clip_0001.wav", {"text": " ", "checked": True})[0], 400)
         self.assertEqual(self.call("/api/clips/other.wav", {"text": "Wi.", "checked": True})[0], 404)
 
+    def test_check_a_sound(self):
+        sound = {"id": "rule-oungan", "title": "oungan", "hint": "", "words": [{"word": "oungan", "file": "oungan"}]}
+        (self.root / "lexicon/sounds.json").write_text(json.dumps([sound]), encoding="utf-8")
+        url = "/api/sounds/rule-oungan"
+        self.assertEqual(self.call(url, {"verdict": "wrong"})[0], 200)
+        _, sounds = self.call(url, {"note": "u n g ã"})  # the note keeps the verdict
+        self.assertEqual((sounds[0]["verdict"], sounds[0]["note"], sounds[0]["version"]), ("wrong", "u n g ã", ""))
+        self.assertEqual(sounds[0]["words"][0]["phones"], "ũ ɡ ã")
+        self.record("Moun yo la.")
+        wav = (self.root / "take.wav").read_bytes()
+        self.assertTrue(self.call(url + "/recording", wav)[1][0]["version"])
+        with urllib.request.urlopen(self.url + url + "/recording") as answer:
+            self.assertEqual(answer.read(), wav)
+        self.assertEqual(self.call(url + "/recording", b"no sound")[0], 400)
+        self.assertEqual(self.call(url, {"verdict": "maybe"})[0], 400)
+        self.assertEqual(self.call("/api/sounds/other", {"verdict": "good"})[0], 404)
+
+    def test_every_sound_has_its_examples(self):
+        root = Path(__file__).parent.parent
+        sounds = json.loads((root / "lexicon/sounds.json").read_text(encoding="utf-8"))
+        self.assertEqual(sum(sound["id"].startswith("letter-") for sound in sounds), 32)
+        files = {word["file"] for sound in sounds for word in sound["words"]} | {"sentence"}
+        for voice in "fm":
+            found = {path.stem for path in (root / "studio/public/sounds" / voice).glob("*.mp3")}
+            self.assertEqual(files, found)
+
     def test_add_a_sentence(self):
         _, clips = self.call("/api/clips", {"text": "Bonjou."}, "POST")
         self.assertEqual(clips[1]["name"], "clip_0002.wav")

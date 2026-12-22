@@ -7,6 +7,7 @@ import { Home } from './app/home';
 import { Listen } from './app/listen';
 import { Record } from './app/record';
 import { Sentences } from './app/sentences';
+import { Sounds } from './app/sounds';
 
 const title = (page: string) => `${page} · Wanga Nègès Studio`;
 
@@ -17,6 +18,7 @@ bootstrapApplication(App, {
     provideRouter(
       [
         { path: '', component: Home, title: title('Home') },
+        { path: 'sons', component: Sounds, title: title('Sons') },
         { path: 'sentences', component: Sentences, title: title('Sentences') },
         { path: 'record', component: Record, title: title('Record') },
         { path: 'record/:name', component: Record, title: title('Record') },

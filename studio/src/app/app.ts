@@ -13,6 +13,7 @@ import { Store } from './store';
           <a routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }"
             >Home</a
           >
+          <a routerLink="/sons" routerLinkActive="on" lang="fr">Sons</a>
           <a routerLink="/sentences" routerLinkActive="on">Sentences</a>
           <a routerLink="/record" routerLinkActive="on">Record</a>
           <a routerLink="/listen" routerLinkActive="on">Listen</a>
@@ -43,6 +44,7 @@ import { Store } from './store';
     }
     nav {
       display: flex;
+      flex-wrap: wrap;
       gap: 4px;
     }
     a {

@@ -33,6 +33,19 @@ export interface Trial {
   words: number[];
 }
 
+/** One sound of the alphabet (letter-…) or one spelling rule (rule-…) to check. */
+export interface Sound {
+  id: string;
+  title: string;
+  hint: string;
+  /** `file` is the name of the example in public/sounds/. */
+  words: { word: string; file: string; phones: string }[];
+  verdict: '' | 'good' | 'wrong';
+  note: string;
+  /** Changes with every new recording; empty without one. */
+  version: string;
+}
+
 export interface Training {
   name: string | null;
   step: number;
@@ -53,6 +66,7 @@ export class Store {
 
   readonly clips = signal<Clip[] | null>(null);
   readonly trials = signal<Trial[] | null>(null);
+  readonly sounds = signal<Sound[] | null>(null);
   readonly training = signal<Training | null>(null);
   readonly error = signal('');
 
@@ -66,6 +80,18 @@ export class Store {
 
   loadTraining(): Promise<boolean> {
     return this.run(this.http.get<Training>('/api/training'), this.training);
+  }
+
+  loadSounds(): Promise<boolean> {
+    return this.run(this.http.get<Sound[]>('/api/sounds'), this.sounds);
+  }
+
+  judgeSound(id: string, change: Partial<Pick<Sound, 'verdict' | 'note'>>): Promise<boolean> {
+    return this.run(this.http.put<Sound[]>(`/api/sounds/${id}`, change), this.sounds);
+  }
+
+  recordSound(id: string, wav: Blob): Promise<boolean> {
+    return this.run(this.http.put<Sound[]>(`/api/sounds/${id}/recording`, wav), this.sounds);
   }
 
   train(on: boolean): Promise<boolean> {

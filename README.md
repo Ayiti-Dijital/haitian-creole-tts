@@ -28,6 +28,7 @@ scratch follows as v1.0.
 | `kreyol/ALPHABET.md` | the alphabet, the rules and open questions – for a native speaker to check |
 | `lexicon/exceptions.tsv` | words the rules read wrong (our own entries only, never copied from a dictionary) |
 | `lexicon/*_draft.tsv` | generated review lists (words from our own texts, numbers) |
+| `lexicon/sounds.json` | the 32 sounds and 11 rules of the studio page "Sons", with example words |
 | `tools/build_review_sheets.py` | rebuilds the review lists |
 | `script/pilot.tsv` | the sentences to record; the first 10 contain every sound |
 | `studio/`, `voice/studio.py` | the recording studio: an Angular app and its server, only on your computer |
@@ -69,7 +70,7 @@ python3.12 -m unittest discover -s tests
 
 ## Recording studio
 
-Four screens: Home (progress and training curve), Sentences, Record (one sentence at a time, with its text and
+Five screens: Home (progress and training curve), Sons (in French: check the 32 sounds and the rules), Sentences, Record (one sentence at a time, with its text and
 sounds) and Listen (mark the words the AI says wrong). Everything stays on your computer.
 The app needs Node `^22.22.3`, `^24.15.0` or `>=26` and pnpm.
 
@@ -81,7 +82,8 @@ The first start downloads about 1 GB. Ctrl+C stops the studio. For the other com
 `source .venv/bin/activate` once in each new terminal.
 
 Texts are saved in `script/pilot.tsv`, pronunciations in `lexicon/exceptions.tsv` (commit both) and recordings in
-`data/raw/` (never in git). Trials appear when the training saves `runs/<run>/samples/step_<step>_<clip>.wav`.
+`data/raw/` (never in git). What you say about the sounds stays in `data/studio.json` and `data/sounds/`; "Copier mes
+réponses" copies it as text. Trials appear when the training saves `runs/<run>/samples/step_<step>_<clip>.wav`.
 To work on the app itself, run `pnpm start` in `studio/` while `voice.studio` is running. `pnpm test` tests it.
 
 ## Recordings and dashboard

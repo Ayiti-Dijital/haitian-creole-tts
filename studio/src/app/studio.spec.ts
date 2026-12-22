@@ -8,7 +8,8 @@ import { Home } from './home';
 import { Listen } from './listen';
 import { Record } from './record';
 import { Sentences } from './sentences';
-import { Clip, Trial } from './store';
+import { Sounds } from './sounds';
+import { Clip, Sound, Trial } from './store';
 
 const word = { word: 'moun', phones: 'm u n', corrected: false };
 const clip = (name: string, more: Partial<Clip> = {}): Clip => ({
@@ -124,6 +125,28 @@ describe('studio', () => {
     const sent = await answer('/api/trials/step_1_a.wav', [saved]);
     expect(sent).toEqual({ verdict: 'wrong', note: '', words: [1] });
     expect(page.textContent).toContain('You judged every trial');
+  });
+
+  it('saves which sound is wrong, and why', async () => {
+    const sound: Sound = {
+      id: 'letter-an',
+      title: 'an',
+      hint: '',
+      words: [{ word: 'manman', file: 'manman', phones: 'm ã m ã' }],
+      verdict: '',
+      note: '',
+      version: '',
+    };
+    await open(Sounds, '/api/sounds', [sound]);
+    expect(page.querySelector('input')).toBeNull();
+    await click('Faux : an');
+    const sent = await answer('/api/sounds/letter-an', [{ ...sound, verdict: 'wrong' }]);
+    expect(sent).toEqual({ verdict: 'wrong' });
+    expect(page.textContent).toContain('1 sur 1 vérifiés, 1 faux');
+    const note = page.querySelector('input')!;
+    note.value = 'plus long ';
+    note.dispatchEvent(new Event('change'));
+    expect(await answer('/api/sounds/letter-an', [sound])).toEqual({ note: 'plus long' });
   });
 
   it('writes a WAV file', async () => {

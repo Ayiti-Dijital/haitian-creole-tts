@@ -29,6 +29,9 @@ on Hugging Face and on the studio website.
 - **Starting voice of v0.1:** French "siwis" from [Piper](https://huggingface.co/rhasspy/piper-voices), CC BY 4.0,
   trained further by us. According to its model card it started from the Piper voice "hifi_tts_92". Recordings: SIWIS French
   Speech Synthesis Database, University of Edinburgh, CC BY 4.0
+- **Example voices on the studio page "Sons"** (`studio/public/sounds/`): made with
+  [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad, Apache-2.0, from our own sound rules. Each voice is
+  half `ff_siwis` (SIWIS recordings, CC BY 4.0) and half `af_heart` or `am_michael`. Wanga Nègès does not learn from them
 - **Method:** [VITS](https://arxiv.org/abs/2106.06103) by Jaehyeon Kim, Jungil Kong and Juhee Son; the sound maker is
   [HiFi-GAN](https://arxiv.org/abs/2010.05646) by Jungil Kong, Jaehyeon Kim and Jaekyoung Bae
 

@@ -59,7 +59,7 @@ class SoundRules(unittest.TestCase):
 
     def test_lexicon_wins_over_the_rules(self):
         lexicon = load_lexicon(DEFAULT_LEXICON)
-        self.assertEqual(word_to_phones("oungan", lexicon), ["ũ", "ɡ", "ã"])
+        self.assertEqual(word_to_phones("oungan", lexicon), ["u", "ŋ", "ɡ", "ã"])
         self.assertEqual(word_to_phones("moun", lexicon), ["m", "u", "n"])
 
 

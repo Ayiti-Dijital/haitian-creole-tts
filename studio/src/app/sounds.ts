@@ -7,19 +7,18 @@ import {
   signal,
 } from '@angular/core';
 import { Recorder } from './recorder';
-import { Sound, Store } from './store';
+import { Sound, SoundWord, Store } from './store';
 
 const SECONDS = 5;
 
-/** The 32 sounds and the rules: hear each one, judge it, and record how it should sound. */
+/** The 32 sounds and the rules, word by word: hear it, judge it, record it, add similar words. */
 @Component({
   selector: 'wn-sounds',
   template: `
-    <h1>L’alphabet kreyòl est-il correct ?</h1>
+    <h1>Comment dis-tu ces mots ?</h1>
     <p>
-      Écoute chaque mot, puis choisis Correct ou Faux. La voix vient de Kokoro, une voix
-      d’ordinateur, mais les sons sont les nôtres. Ne juge pas l’accent, juge seulement si c’est le
-      bon son.
+      Écoute l’ordinateur, puis dis le mot comme toi, tu le dis en kreyòl. Tu peux enregistrer
+      chaque mot, même s’il est presque correct mais sonne trop français.
     </p>
     <div class="row">
       <b>Voix</b>
@@ -33,8 +32,10 @@ const SECONDS = 5;
 
     @if (store.sounds(); as sounds) {
       <div class="bar row">
-        <b role="status">{{ judged() }} sur {{ sounds.length }} vérifiés, {{ wrong() }} faux</b>
-        <button [disabled]="!judged()" (click)="copy()">Copier mes réponses</button>
+        <b role="status">
+          {{ done().length }} mots sur {{ words().length }} vérifiés, {{ voices() }} avec ta voix
+        </b>
+        <button [disabled]="!done().length" (click)="copy()">Copier mes réponses</button>
         <span class="soft" role="status">{{ copied() }}</span>
       </div>
       @for (part of parts(); track part.title) {
@@ -42,68 +43,106 @@ const SECONDS = 5;
         @for (sound of part.sounds; track sound.id) {
           <section [class.rule]="part.rules">
             <h3>{{ sound.title }}</h3>
-            <div>
-              <div class="row">
-                @for (word of sound.words; track word.file) {
+            <p class="soft">{{ sound.hint }}</p>
+            @for (word of sound.words; track word.word) {
+              <div class="word">
+                @if (word.file) {
                   <button
-                    class="word"
+                    class="play"
                     [attr.aria-label]="'Écouter ' + word.word"
                     (click)="play(example(word.file))"
                   >
                     ▶ <b lang="ht">{{ word.word }}</b> <span class="soft">{{ word.phones }}</span>
                   </button>
+                } @else {
+                  <span
+                    ><b lang="ht">{{ word.word }}</b>
+                    <span class="soft">{{ word.phones }}</span></span
+                  >
                 }
-              </div>
-              <span class="soft">{{ sound.hint }}</span>
-            </div>
-            <div class="row verdict">
-              <button
-                class="good"
-                [attr.aria-label]="'Correct : ' + sound.title"
-                [attr.aria-pressed]="sound.verdict === 'good'"
-                (click)="store.judgeSound(sound.id, { verdict: 'good' })"
-              >
-                Correct
-              </button>
-              <button
-                class="wrong"
-                [attr.aria-label]="'Faux : ' + sound.title"
-                [attr.aria-pressed]="sound.verdict === 'wrong'"
-                (click)="store.judgeSound(sound.id, { verdict: 'wrong' })"
-              >
-                Faux
-              </button>
-            </div>
-            @if (sound.verdict === 'wrong' || sound.version || (part.rules && sound.verdict)) {
-              <div class="more">
-                <label>
-                  Qu’est-ce qui est différent ? Un mot ou une comparaison suffit.
-                  <input
-                    maxlength="500"
-                    [value]="sound.note"
-                    (change)="store.judgeSound(sound.id, { note: note.value.trim() })"
-                    #note
-                  />
-                </label>
                 <div class="row">
-                  @if (recorder.active() === sound.id) {
-                    <button class="rec" (click)="stop(sound)">Arrêter ({{ left() }})</button>
-                    <span>Parle maintenant</span>
+                  <button
+                    class="good"
+                    [attr.aria-label]="'Correct : ' + word.word"
+                    [attr.aria-pressed]="word.verdict === 'good'"
+                    (click)="store.judgeWord(word.word, { verdict: 'good' })"
+                  >
+                    Correct
+                  </button>
+                  <button
+                    class="wrong"
+                    [attr.aria-label]="'Faux : ' + word.word"
+                    [attr.aria-pressed]="word.verdict === 'wrong'"
+                    (click)="store.judgeWord(word.word, { verdict: 'wrong' })"
+                  >
+                    Faux
+                  </button>
+                  @if (recorder.active() === word.word) {
+                    <button class="rec" (click)="stop(word.word)">Arrêter ({{ left() }})</button>
                   } @else {
-                    <button [disabled]="!!recorder.active()" (click)="record(sound)">
-                      {{ sound.version ? 'Enregistrer à nouveau' : 'Enregistrer ma voix' }}
+                    <button
+                      [disabled]="!!recorder.active()"
+                      [attr.aria-description]="word.word"
+                      (click)="record(word.word)"
+                    >
+                      {{ word.version ? 'Refaire' : 'Enregistrer' }}
                     </button>
-                    @if (sound.version) {
-                      <button (click)="play(take(sound))">▶ Ma voix</button>
+                    @if (word.version) {
+                      <button
+                        [attr.aria-label]="'Écouter ma voix : ' + word.word"
+                        (click)="play(take(word))"
+                      >
+                        ▶ Ma voix
+                      </button>
                     }
                   }
-                  @if (problem() === sound.id) {
-                    <span class="error" role="alert">
-                      Le micro ne répond pas. Autorise-le dans le navigateur, puis réessaie.
-                    </span>
+                  @if (!word.file) {
+                    <button
+                      class="quiet"
+                      [attr.aria-label]="'Retirer ' + word.word"
+                      (click)="store.addWord(sound.id, word.word, true)"
+                    >
+                      Retirer
+                    </button>
                   }
                 </div>
+                @if (word.verdict === 'wrong' || word.version || word.note) {
+                  <label>
+                    Qu’est-ce qui est différent ? (si tu veux)
+                    <input
+                      maxlength="500"
+                      [value]="word.note"
+                      (change)="store.judgeWord(word.word, { note: note.value.trim() })"
+                      #note
+                    />
+                  </label>
+                }
+                @if (problem() === word.word) {
+                  <span class="error" role="alert">
+                    Le micro ne répond pas. Autorise-le dans le navigateur, puis réessaie.
+                  </span>
+                }
               </div>
+            }
+            @if (adding() === sound.id) {
+              <form class="row" (submit)="$event.preventDefault(); add(sound.id, fresh)">
+                <input
+                  lang="ht"
+                  maxlength="40"
+                  placeholder="Un mot avec le même son"
+                  [attr.aria-label]="'Nouveau mot : ' + sound.title"
+                  #fresh
+                />
+                <button>Ajouter</button>
+              </form>
+            } @else {
+              <button
+                class="quiet"
+                [attr.aria-label]="'Ajouter un mot : ' + sound.title"
+                (click)="adding.set(sound.id)"
+              >
+                + Ajouter un mot
+              </button>
             }
           </section>
         }
@@ -137,31 +176,40 @@ const SECONDS = 5;
       margin-right: 16px;
     }
     section {
-      display: grid;
-      grid-template-columns: 72px 1fr auto;
-      gap: 8px 20px;
-      align-items: center;
-      padding-block: 14px;
-      border-bottom: 1px solid var(--line);
+      padding-block: 16px;
+      border-top: 1px solid var(--line);
     }
-    .rule {
-      grid-template-columns: 1fr auto;
+    section p {
+      margin: 2px 0 8px;
     }
     .rule h3 {
       font-size: 21px;
-      grid-column: 1 / -1;
     }
     .word {
-      background: var(--tint);
-      border-color: transparent;
+      display: grid;
+      grid-template-columns: minmax(190px, 1fr) auto;
+      gap: 8px 16px;
+      align-items: center;
+      padding-block: 8px;
+    }
+    .word > label,
+    .word > .error {
+      grid-column: 1 / -1;
     }
     .word .soft {
       margin-left: 8px;
     }
-    .more {
-      grid-column: 1 / -1;
-      display: grid;
-      gap: 10px;
+    .play {
+      background: var(--tint);
+      border-color: transparent;
+      justify-self: start;
+    }
+    .quiet {
+      border-style: dashed;
+    }
+    form input {
+      width: auto;
+      flex: 1 1 200px;
     }
     .good[aria-pressed='true'] {
       background: #11703c;
@@ -172,17 +220,11 @@ const SECONDS = 5;
       border-color: #c00d2e;
     }
     @media (max-width: 640px) {
-      section {
-        grid-template-columns: 56px 1fr;
-      }
-      .rule {
+      .word {
         grid-template-columns: 1fr;
       }
-      .verdict {
-        grid-column: 1 / -1;
-      }
-      .verdict button {
-        flex: 1;
+      .word button {
+        flex: 1 1 auto;
       }
     }
   `,
@@ -195,13 +237,19 @@ export class Sounds {
   protected readonly voice = signal<'f' | 'm'>('f');
   /** Seconds until the recording stops by itself. */
   protected readonly left = signal(SECONDS);
-  /** The sound whose recording failed. */
+  /** The word whose recording failed. */
   protected readonly problem = signal('');
   protected readonly copied = signal('');
+  /** The sound that gets a new word. */
+  protected readonly adding = signal('');
 
   private readonly all = computed(() => this.store.sounds() ?? []);
-  protected readonly judged = computed(() => this.all().filter((s) => s.verdict).length);
-  protected readonly wrong = computed(() => this.all().filter((s) => s.verdict === 'wrong').length);
+  /** Every word once. */
+  protected readonly words = computed(() => [
+    ...new Map(this.all().flatMap((s) => s.words.map((w) => [w.word, w] as const))).values(),
+  ]);
+  protected readonly done = computed(() => this.words().filter((w) => w.verdict || w.version));
+  protected readonly voices = computed(() => this.words().filter((w) => w.version).length);
   protected readonly parts = computed(() => [
     { title: '1. Les 32 sons', rules: false, sounds: this.all().filter((s) => !isRule(s)) },
     { title: '2. Les 11 règles', rules: true, sounds: this.all().filter(isRule) },
@@ -215,7 +263,7 @@ export class Sounds {
     inject(DestroyRef).onDestroy(() => {
       this.audio.pause();
       clearInterval(this.timer);
-      if (this.all().some((s) => s.id === this.recorder.active())) void this.recorder.stop();
+      if (this.words().some((w) => w.word === this.recorder.active())) void this.recorder.stop();
     });
   }
 
@@ -223,8 +271,8 @@ export class Sounds {
     return `/sounds/${this.voice()}/${file}.mp3`;
   }
 
-  protected take(sound: Sound): string {
-    return `/api/sounds/${sound.id}/recording?v=${sound.version}`;
+  protected take(word: SoundWord): string {
+    return `${this.store.soundPath(word.word)}/recording?v=${word.version}`;
   }
 
   protected play(url: string): void {
@@ -232,37 +280,40 @@ export class Sounds {
     this.audio.play().catch(() => undefined); // another click interrupts it
   }
 
-  protected async record(sound: Sound): Promise<void> {
+  protected async record(word: string): Promise<void> {
     this.audio.pause();
     this.problem.set('');
     this.left.set(SECONDS);
     try {
-      await this.recorder.start(sound.id);
+      await this.recorder.start(word);
     } catch {
-      this.problem.set(sound.id);
+      this.problem.set(word);
       return;
     }
     this.timer = setInterval(() => {
       this.left.update((left) => left - 1);
-      if (!this.left()) void this.stop(sound);
+      if (!this.left()) void this.stop(word);
     }, 1000);
   }
 
-  protected async stop(sound: Sound): Promise<void> {
+  protected async stop(word: string): Promise<void> {
     clearInterval(this.timer);
     const { wav } = await this.recorder.stop();
-    await this.store.recordSound(sound.id, wav);
+    await this.store.recordWord(word, wav);
+  }
+
+  protected async add(sound: string, field: HTMLInputElement): Promise<void> {
+    if (await this.store.addWord(sound, field.value)) field.value = '';
   }
 
   /** The answers as text, to send to the person who corrects the rules. */
   protected async copy(): Promise<void> {
-    const wrong = this.all().filter((s) => s.verdict === 'wrong' || s.note);
-    const lines = wrong.map((s) => {
-      const words = s.words.map((w) => `${w.word} = ${w.phones}`).join(', ');
-      const verdict = s.verdict === 'wrong' ? 'FAUX' : 'correct';
-      return `- ${s.title} (${words}) : ${verdict}. ${s.note || 'sans note'}${s.version ? ' [voix enregistrée]' : ''}`;
+    const lines = this.done().map((w) => {
+      const verdict = { good: 'correct', wrong: 'FAUX', '': 'sans avis' }[w.verdict];
+      const more = [w.note, w.version && 'voix enregistrée'].filter(Boolean).join(', ');
+      return `- ${w.word} (${w.phones}) : ${verdict}${more && `, ${more}`}`;
     });
-    const head = `Sons vérifiés : ${this.judged()} sur ${this.all().length}, ${this.wrong()} faux`;
+    const head = `Mots vérifiés : ${lines.length} sur ${this.words().length}`;
     try {
       await navigator.clipboard.writeText([head, ...lines].join('\n'));
       this.copied.set('Copié');

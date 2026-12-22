@@ -9,7 +9,7 @@ import { Listen } from './listen';
 import { Record } from './record';
 import { Sentences } from './sentences';
 import { Sounds } from './sounds';
-import { Clip, Sound, Trial } from './store';
+import { Clip, Sound, SoundWord, Trial } from './store';
 
 const word = { word: 'moun', phones: 'm u n', corrected: false };
 const clip = (name: string, more: Partial<Clip> = {}): Clip => ({
@@ -127,26 +127,34 @@ describe('studio', () => {
     expect(page.textContent).toContain('You judged every trial');
   });
 
-  it('saves which sound is wrong, and why', async () => {
-    const sound: Sound = {
-      id: 'letter-an',
-      title: 'an',
-      hint: '',
-      words: [{ word: 'manman', file: 'manman', phones: 'm ã m ã' }],
+  it('saves which word is wrong, why, and similar words', async () => {
+    const word: SoundWord = {
+      word: 'machin',
+      file: 'machin',
+      phones: 'm a ʃ i n',
       verdict: '',
       note: '',
       version: '',
     };
-    await open(Sounds, '/api/sounds', [sound]);
+    const sounds = (more: Partial<SoundWord>): Sound[] => [
+      { id: 'rule-in', title: 'in', hint: '', words: [{ ...word, ...more }] },
+    ];
+    await open(Sounds, '/api/sounds', sounds({}));
     expect(page.querySelector('input')).toBeNull();
-    await click('Faux : an');
-    const sent = await answer('/api/sounds/letter-an', [{ ...sound, verdict: 'wrong' }]);
+    await click('Faux : machin');
+    const sent = await answer('/api/sounds/machin', sounds({ verdict: 'wrong' }));
     expect(sent).toEqual({ verdict: 'wrong' });
-    expect(page.textContent).toContain('1 sur 1 vérifiés, 1 faux');
+    expect(page.querySelector('.bar')!.textContent).toContain('1 mots sur 1 vérifiés');
     const note = page.querySelector('input')!;
-    note.value = 'plus long ';
+    note.value = 'plus court ';
     note.dispatchEvent(new Event('change'));
-    expect(await answer('/api/sounds/letter-an', [sound])).toEqual({ note: 'plus long' });
+    expect(await answer('/api/sounds/machin', sounds({}))).toEqual({ note: 'plus court' });
+    await click('Ajouter un mot : in');
+    page.querySelector('input')!.value = 'kizin';
+    await click('Ajouter');
+    const added = await answer('/api/sounds', sounds({ word: 'kizin', file: '' }));
+    expect(added).toEqual({ sound: 'rule-in', word: 'kizin', remove: false });
+    expect(page.querySelector('.play')).toBeNull();
   });
 
   it('writes a WAV file', async () => {

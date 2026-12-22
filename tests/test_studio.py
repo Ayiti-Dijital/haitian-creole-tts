@@ -57,22 +57,41 @@ class StudioTest(unittest.TestCase):
         self.assertEqual(self.call("/api/clips/clip_0001.wav", {"text": " ", "checked": True})[0], 400)
         self.assertEqual(self.call("/api/clips/other.wav", {"text": "Wi.", "checked": True})[0], 404)
 
-    def test_check_a_sound(self):
-        sound = {"id": "rule-oungan", "title": "oungan", "hint": "", "words": [{"word": "oungan", "file": "oungan"}]}
-        (self.root / "lexicon/sounds.json").write_text(json.dumps([sound]), encoding="utf-8")
-        url = "/api/sounds/rule-oungan"
+    def test_check_a_word(self):
+        sounds = [{"id": f"rule-{n}", "title": "", "hint": "", "words": [{"word": "fenèt", "file": "x"}]} for n in "ab"]
+        (self.root / "lexicon/sounds.json").write_text(json.dumps(sounds), encoding="utf-8")
+        url = "/api/sounds/fen%C3%A8t"
         self.assertEqual(self.call(url, {"verdict": "wrong"})[0], 200)
-        _, sounds = self.call(url, {"note": "u n g ã"})  # the note keeps the verdict
-        self.assertEqual((sounds[0]["verdict"], sounds[0]["note"], sounds[0]["version"]), ("wrong", "u n g ã", ""))
-        self.assertEqual(sounds[0]["words"][0]["phones"], "ũ ɡ ã")
+        _, found = self.call(url, {"note": "f e n e t"})  # the note keeps the verdict
+        for sound in found:  # one answer for the word, wherever it stands
+            word = sound["words"][0]
+            self.assertEqual((word["verdict"], word["note"], word["version"]), ("wrong", "f e n e t", ""))
+            self.assertEqual(word["phones"], "f e n ɛ t")
         self.record("Moun yo la.")
         wav = (self.root / "take.wav").read_bytes()
-        self.assertTrue(self.call(url + "/recording", wav)[1][0]["version"])
+        self.assertTrue(self.call(url + "/recording", wav)[1][1]["words"][0]["version"])
         with urllib.request.urlopen(self.url + url + "/recording") as answer:
             self.assertEqual(answer.read(), wav)
         self.assertEqual(self.call(url + "/recording", b"no sound")[0], 400)
         self.assertEqual(self.call(url, {"verdict": "maybe"})[0], 400)
         self.assertEqual(self.call("/api/sounds/other", {"verdict": "good"})[0], 404)
+        self.assertEqual(self.call("/api/sounds/..%2F..%2Fraw/recording")[0], 404)
+
+    def test_add_a_similar_word(self):
+        sound = {"id": "rule-in", "title": "in", "hint": "", "words": [{"word": "fin", "file": "fin"}]}
+        (self.root / "lexicon/sounds.json").write_text(json.dumps([sound]), encoding="utf-8")
+
+        def add(word, **more):
+            code, found = self.call("/api/sounds", {"sound": "rule-in", "word": word, **more}, "POST")
+            return [w["word"] for w in found[0]["words"]] if code == 200 else code
+
+        self.assertEqual(add("  Kizin "), ["fin", "kizin"])
+        self.assertEqual(add("kizin"), ["fin", "kizin"])
+        self.assertEqual(add("../x"), 400)
+        self.assertEqual(add("fin", remove=True), ["fin", "kizin"])  # only added words can go
+        self.assertEqual(self.call("/api/sounds/kizin", {"verdict": "good"})[0], 200)
+        self.assertEqual(add("kizin", remove=True), ["fin"])
+        self.assertEqual(self.call("/api/sounds", {"sound": "other", "word": "fin"}, "POST")[0], 404)
 
     def test_every_sound_has_its_examples(self):
         root = Path(__file__).parent.parent

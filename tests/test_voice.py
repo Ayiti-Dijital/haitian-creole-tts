@@ -79,7 +79,8 @@ class PrepareTest(unittest.TestCase):
         lexicon = load_lexicon()
         heard = {p for _, text in read_script(ROOT / "script" / "pilot.tsv")
                  for p in text_to_phones(text, lexicon)}
-        self.assertEqual(set(PHONES) - heard, set())
+        # No word has the nasal "oun" since the pronunciation of oungan was corrected.
+        self.assertEqual(set(PHONES) - heard, {"ũ"})
 
 
 if __name__ == "__main__":

@@ -70,7 +70,7 @@ python3.12 -m unittest discover -s tests
 
 ## Recording studio
 
-Five screens: Home (progress and training curve), Sons (in French: check the 32 sounds and the rules), Sentences, Record (one sentence at a time, with its text and
+Five screens: Home (progress and training curve), Sons (in French: check the 32 sounds and the rules word by word, record them and add similar words), Sentences, Record (one sentence at a time, with its text and
 sounds) and Listen (mark the words the AI says wrong). Everything stays on your computer.
 The app needs Node `^22.22.3`, `^24.15.0` or `>=26` and pnpm.
 

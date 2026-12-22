@@ -50,7 +50,7 @@ What the less common symbols mean:
 | Symbol | Sound |
 |---|---|
 | ã ɛ̃ ɔ̃ | the nasal vowels of *an*, *en*, *on* |
-| ũ | nasal *oun*, only where the exception list says so (oungan) |
+| ũ | nasal *oun*, only where the exception list says so (today no word) |
 | ɛ ɔ | open *è*, *ò* |
 | ʃ ʒ | *ch*, *j* (French *chat*, *jour*) |
 | ɣ | the Kreyòl *r* |
@@ -70,7 +70,7 @@ What the less common symbols mean:
 8. **Short pronouns** m, n, l, w, y, k are read as single sounds: *m ap manje* → m | a p | m ã ʒ e.
 9. **No apostrophes, no hyphens** (official spelling): *m'ap* is read like *m ap*.
 10. **Letters outside the alphabet** (c, q, x, u alone, é…) get a best guess and are flagged for you.
-11. **Exception list** `lexicon/exceptions.tsv` wins over the rules. Today it has one word: *oungan* → ũ ɡ ã.
+11. **Exception list** `lexicon/exceptions.tsv` wins over the rules. Today it has one word: *oungan* → u ŋ ɡ ã, with a spoken n.
 
 ## 3. Questions for you
 

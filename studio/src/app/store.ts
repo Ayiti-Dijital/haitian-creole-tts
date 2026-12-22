@@ -33,17 +33,24 @@ export interface Trial {
   words: number[];
 }
 
+/** One word on the page "Sons". A word that stands there twice has one answer. */
+export interface SoundWord {
+  word: string;
+  phones: string;
+  /** The name of the example in public/sounds/; empty for a word that the person added. */
+  file: string;
+  verdict: '' | 'good' | 'wrong';
+  note: string;
+  /** Changes with every new recording; empty without one. */
+  version: string;
+}
+
 /** One sound of the alphabet (letter-…) or one spelling rule (rule-…) to check. */
 export interface Sound {
   id: string;
   title: string;
   hint: string;
-  /** `file` is the name of the example in public/sounds/. */
-  words: { word: string; file: string; phones: string }[];
-  verdict: '' | 'good' | 'wrong';
-  note: string;
-  /** Changes with every new recording; empty without one. */
-  version: string;
+  words: SoundWord[];
 }
 
 export interface Training {
@@ -86,12 +93,21 @@ export class Store {
     return this.run(this.http.get<Sound[]>('/api/sounds'), this.sounds);
   }
 
-  judgeSound(id: string, change: Partial<Pick<Sound, 'verdict' | 'note'>>): Promise<boolean> {
-    return this.run(this.http.put<Sound[]>(`/api/sounds/${id}`, change), this.sounds);
+  /** Add a similar word to a sound, or take an added one away. */
+  addWord(sound: string, word: string, remove = false): Promise<boolean> {
+    return this.run(this.http.post<Sound[]>('/api/sounds', { sound, word, remove }), this.sounds);
   }
 
-  recordSound(id: string, wav: Blob): Promise<boolean> {
-    return this.run(this.http.put<Sound[]>(`/api/sounds/${id}/recording`, wav), this.sounds);
+  judgeWord(word: string, change: Partial<Pick<SoundWord, 'verdict' | 'note'>>): Promise<boolean> {
+    return this.run(this.http.put<Sound[]>(this.soundPath(word), change), this.sounds);
+  }
+
+  recordWord(word: string, wav: Blob): Promise<boolean> {
+    return this.run(this.http.put<Sound[]>(`${this.soundPath(word)}/recording`, wav), this.sounds);
+  }
+
+  soundPath(word: string): string {
+    return `/api/sounds/${encodeURIComponent(word)}`;
   }
 
   train(on: boolean): Promise<boolean> {

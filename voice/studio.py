@@ -147,34 +147,56 @@ class Studio:
         write(self.lexicon_file, "\n".join(lines) + "\n")
 
     def sounds(self) -> list[dict]:
-        """The sounds and rules to check, each with the answer of the person."""
-        lexicon, answers = load_lexicon(self.lexicon_file), self.reviews().get("sounds", {})
+        """The sounds and rules to check. Each word has the person's answer, wherever it stands."""
+        lexicon, reviews = load_lexicon(self.lexicon_file), self.reviews()
+        answers, added = reviews.get("words", {}), reviews.get("added", {})
         found = []
         for sound in json.loads(self.sounds_file.read_text(encoding="utf-8")):
-            words = [{**w, "phones": " ".join(text_to_phones(w["word"], lexicon))} for w in sound["words"]]
-            take = self.sound_takes / f"{sound['id']}.wav"
-            found.append({**sound, "words": words, "verdict": "", "note": "", **answers.get(sound["id"], {}),
-                          "version": str(take.stat().st_mtime_ns) if take.is_file() else ""})
+            words = sound["words"] + [{"word": word, "file": ""} for word in added.get(sound["id"], [])]
+            for word in words:
+                take = self.sound_take(word["word"])
+                word.update({"phones": " ".join(text_to_phones(word["word"], lexicon)), "verdict": "", "note": "",
+                             **answers.get(word["word"], {}),
+                             "version": str(take.stat().st_mtime_ns) if take.is_file() else ""})
+            found.append({**sound, "words": words})
         return found
 
-    def need_sound(self, name: str) -> None:
-        if name not in [sound["id"] for sound in self.sounds()]:
-            raise KeyError(name)
+    def sound_take(self, word: str) -> Path:
+        return self.sound_takes / f"{word}.wav"
 
-    def judge_sound(self, name: str, change: dict) -> None:
+    def need_word(self, word: str) -> None:
+        if not any(word == known["word"] for sound in self.sounds() for known in sound["words"]):
+            raise KeyError(word)
+
+    def add_word(self, sound: str, word: str, remove: bool) -> None:
+        """Add a similar word to a sound, or take an added one away; its recording stays on the disk."""
+        words = {s["id"]: [w["word"] for w in s["words"]] for s in self.sounds()}[sound]  # KeyError: no such sound
+        word = " ".join(unicodedata.normalize("NFC", str(word)).lower().split())
+        if not re.fullmatch(r"[^\W\d_]+( [^\W\d_]+){0,3}", word) or len(word) > 40:
+            raise ValueError("Écris un mot, avec des lettres seulement.")
+        text_to_phones(word)  # ValueError: the rules cannot read it
+        reviews = self.reviews()
+        added = reviews.setdefault("added", {}).setdefault(sound, [])
+        if remove and word in added:
+            added.remove(word)
+        elif not remove and word not in words:
+            added.append(word)
+        write(self.reviews_file, json.dumps(reviews, ensure_ascii=False, indent=1))
+
+    def judge_word(self, word: str, change: dict) -> None:
         """Save the verdict, the note, or both."""
-        self.need_sound(name)
+        self.need_word(word)
         if change.get("verdict", "") not in ("", "good", "wrong"):
             raise ValueError("Choose good or wrong.")
         reviews = self.reviews()
-        answer = reviews.setdefault("sounds", {}).setdefault(name, {})
+        answer = reviews.setdefault("words", {}).setdefault(word, {})
         answer.update({key: str(change[key])[:500] for key in ("verdict", "note") if key in change})
         write(self.reviews_file, json.dumps(reviews, ensure_ascii=False, indent=1))
 
-    def record_sound(self, name: str, wav: bytes) -> None:
-        self.need_sound(name)
+    def record_word(self, word: str, wav: bytes) -> None:
+        self.need_word(word)
         need_wav(wav)
-        write(self.sound_takes / f"{name}.wav", wav)
+        write(self.sound_take(word), wav)
 
     def trials(self) -> list[dict]:
         run = newest_run(self.runs)
@@ -275,8 +297,8 @@ def studio_handler(studio: Studio) -> type:
                 self.answer(studio.training)
             elif path == "/api/sounds":
                 self.answer(studio.sounds)
-            elif match := re.fullmatch(r"/api/sounds/([a-z-]+)/recording", path):
-                file = studio.sound_takes / f"{match[1]}.wav"
+            elif match := re.fullmatch(r"/api/sounds/((?:[^\W\d_]| )+)/recording", path):
+                file = studio.sound_take(match[1])
                 self.reply(file.read_bytes(), "audio/wav") if file.is_file() else self.send_error(404)
             elif match := re.fullmatch(r"/api/clips/([^/]+)/recording", path):
                 file = studio.raw / match[1]
@@ -321,8 +343,8 @@ def studio_handler(studio: Studio) -> type:
                 if match := re.fullmatch(r"/api/clips/([^/]+)/recording", path):
                     studio.record(match[1], body, unquote(self.headers.get("X-Text", "")))
                     return studio.clips()
-                if match := re.fullmatch(r"/api/sounds/([a-z-]+)/recording", path):
-                    studio.record_sound(match[1], body)
+                if match := re.fullmatch(r"/api/sounds/([^/]+)/recording", path):
+                    studio.record_word(match[1], body)
                     return studio.sounds()
                 if path in ("/api/training/start", "/api/training/stop"):
                     studio.start() if path.endswith("start") else studio.stop()
@@ -336,8 +358,11 @@ def studio_handler(studio: Studio) -> type:
                     studio.edit(match[1], data["text"], bool(data["checked"]))
                 elif path == "/api/words":
                     studio.pronounce(data["word"], data["phones"])
-                elif match := re.fullmatch(r"/api/sounds/([a-z-]+)", path):
-                    studio.judge_sound(match[1], data)
+                elif path == "/api/sounds":
+                    studio.add_word(data["sound"], data["word"], bool(data.get("remove")))
+                    return studio.sounds()
+                elif match := re.fullmatch(r"/api/sounds/([^/]+)", path):
+                    studio.judge_word(match[1], data)
                     return studio.sounds()
                 elif match := re.fullmatch(r"/api/trials/([^/]+)", path):
                     studio.judge(match[1], data["verdict"], data["note"], data["words"])

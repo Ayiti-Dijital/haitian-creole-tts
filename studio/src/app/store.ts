@@ -1,0 +1,97 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, inject, signal } from '@angular/core';
+import { Observable, firstValueFrom } from 'rxjs';
+
+export interface Word {
+  word: string;
+  phones: string;
+  /** The pronunciation comes from the exception list, not from the spelling rules. */
+  corrected: boolean;
+}
+
+export interface Clip {
+  name: string;
+  text: string;
+  /** A person approved exactly this text. */
+  checked: boolean;
+  words: Word[];
+  status: 'missing' | 'ready' | 'problem' | 'changed';
+  notes: string[];
+  /** Changes with every new recording. */
+  version: string;
+}
+
+export interface Trial {
+  name: string;
+  run: string;
+  step: number;
+  clip: string;
+  text: string;
+  verdict: '' | 'good' | 'wrong';
+  note: string;
+}
+
+/** The sentences and AI trials, loaded from and saved to voice/studio.py on this computer. */
+@Injectable({ providedIn: 'root' })
+export class Store {
+  private readonly http = inject(HttpClient);
+
+  readonly clips = signal<Clip[] | null>(null);
+  readonly trials = signal<Trial[] | null>(null);
+  readonly error = signal('');
+
+  loadClips(): Promise<boolean> {
+    return this.run(this.http.get<Clip[]>('/api/clips'), this.clips);
+  }
+
+  loadTrials(): Promise<boolean> {
+    return this.run(this.http.get<Trial[]>('/api/trials'), this.trials);
+  }
+
+  add(text: string): Promise<boolean> {
+    return this.run(this.http.post<Clip[]>('/api/clips', { text }), this.clips);
+  }
+
+  edit(name: string, text: string, checked: boolean): Promise<boolean> {
+    return this.run(this.http.put<Clip[]>(this.path(name), { text, checked }), this.clips);
+  }
+
+  pronounce(word: string, phones: string): Promise<boolean> {
+    return this.run(this.http.put<Clip[]>('/api/words', { word, phones }), this.clips);
+  }
+
+  /** `text` is what the person read, so that a later correction is noticed. */
+  record(name: string, wav: Blob, text: string): Promise<boolean> {
+    const headers = { 'X-Text': encodeURIComponent(text) };
+    return this.run(
+      this.http.put<Clip[]>(`${this.path(name)}/recording`, wav, { headers }),
+      this.clips,
+    );
+  }
+
+  keepRecording(name: string): Promise<boolean> {
+    return this.run(this.http.put<Clip[]>(`${this.path(name)}/keep`, {}), this.clips);
+  }
+
+  judge(name: string, verdict: Trial['verdict'], note: string): Promise<boolean> {
+    const url = `/api/trials/${encodeURIComponent(name)}`;
+    return this.run(this.http.put<Trial[]>(url, { verdict, note }), this.trials);
+  }
+
+  path(name: string): string {
+    return `/api/clips/${encodeURIComponent(name)}`;
+  }
+
+  /** Every answer is the whole new list; returns false when saving failed. */
+  private async run<T>(request: Observable<T>, target: { set(value: T): void }): Promise<boolean> {
+    try {
+      target.set(await firstValueFrom(request));
+      this.error.set('');
+      return true;
+    } catch (error) {
+      const message = error instanceof HttpErrorResponse && error.error?.error;
+      this.error.set(message || 'The studio program does not answer. Is it still running?');
+      return false;
+    }
+  }
+}

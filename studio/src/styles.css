@@ -1,0 +1,97 @@
+/* Ayiti Dijital colors, as on the dictionary site. System fonts only. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0b1230);
+  --ink: light-dark(#161c3b, #eef1ff);
+  --soft: light-dark(#4a5170, #b4bde0);
+  --line: light-dark(#d5d9e8, #2c3868);
+  --tint: light-dark(#eaf0fb, #18245a);
+  --red: light-dark(#c00d2e, #ff7c91);
+  --good: light-dark(#11703c, #6fdc9b);
+  --navy: #12246b;
+  --gold: #f2a20c;
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+h1,
+h2 {
+  font-family: 'Iowan Old Style', Palatino, Georgia, serif;
+  line-height: 1.1;
+  margin: 0;
+}
+.wrap {
+  max-width: 1000px;
+  margin: auto;
+  padding-inline: max(4vw, 16px);
+}
+button,
+input,
+textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.main,
+button[aria-pressed='true'] {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #fff;
+}
+button.rec {
+  background: #d21034;
+  border-color: #d21034;
+  color: #fff;
+  font-weight: 700;
+}
+input,
+textarea {
+  width: 100%;
+}
+:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.soft {
+  color: var(--soft);
+}
+.error {
+  color: var(--red);
+  font-weight: 600;
+}
+audio {
+  flex: 1 1 260px;
+  height: 44px;
+}
+article {
+  border-top: 1px solid var(--line);
+  padding-block: 20px;
+  display: grid;
+  gap: 12px;
+}

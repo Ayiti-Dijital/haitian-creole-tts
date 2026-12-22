@@ -29,7 +29,8 @@ scratch follows as v1.0.
 | `lexicon/exceptions.tsv` | words the rules read wrong (our own entries only, never copied from a dictionary) |
 | `lexicon/*_draft.tsv` | generated review lists (words from our own texts, numbers) |
 | `tools/build_review_sheets.py` | rebuilds the review lists |
-| `script/pilot.tsv` | the first 10 sentences to record |
+| `script/pilot.tsv` | the sentences to record; the first 10 contain every sound |
+| `studio/`, `voice/studio.py` | the recording studio: an Angular app and its server, only on your computer |
 | `voice/prepare.py` | checks the recordings, makes spectrograms and a report you can open |
 | `voice/dashboard.py` | live training dashboard in the browser |
 | `lessons/` | small programs that explain how the model learns; start with `python3 lessons/01_durations.py` |
@@ -43,6 +44,22 @@ No packages needed, Python 3.12 or newer:
 ```bash
 python3.12 -m unittest discover -s tests
 ```
+
+## Recording studio
+
+Correct the sentences and pronunciations, record them, and judge what the AI says. Everything stays on your computer.
+The app needs Node `^22.22.3`, `^24.15.0` or `>=26` and pnpm.
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r voice/requirements.txt
+(cd studio && pnpm install && pnpm build)
+python3 -m voice.studio             # http://localhost:8000
+```
+
+Texts are saved in `script/pilot.tsv`, pronunciations in `lexicon/exceptions.tsv` (commit both) and recordings in
+`data/raw/` (never in git). Trials appear when the training saves `runs/<run>/samples/step_<step>_<clip>.wav`.
+To work on the app itself, run `pnpm start` in `studio/` while `voice.studio` is running. `pnpm test` tests it.
 
 ## Recordings and dashboard
 

@@ -1,0 +1,280 @@
+"""The recording studio: the server behind the Angular app in studio/.
+
+    python3 -m voice.studio
+
+It runs only on this computer. The app shows the sentences of script/pilot.tsv,
+saves corrected texts there and corrected pronunciations in
+lexicon/exceptions.tsv, and saves recordings in data/raw/ (never in git).
+"""
+
+import argparse
+import json
+import mimetypes
+import re
+import threading
+import time
+import unicodedata
+from functools import lru_cache
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from kreyol.g2p import TOKEN, load_lexicon, word_to_phones
+from kreyol.normalize import normalize_text
+from kreyol.phones import PHONES, PUNCTUATION
+from voice.dashboard import handler, newest_run
+from voice.prepare import ROOT, load_clip, read_script
+
+LOCAL = ("localhost", "127.0.0.1")
+MAX_BYTES = 50_000_000
+SAMPLE = re.compile(r"step_(\d+)_(.+)\.wav")  # step_012000_clip_0007.wav
+
+
+def write(path: Path, content: str | bytes) -> None:
+    """Write a file completely or not at all."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    draft = path.with_name(path.name + ".new")
+    draft.write_bytes(content.encode() if isinstance(content, str) else content)
+    draft.replace(path)
+
+
+class Studio:
+    def __init__(self, root: Path = ROOT):
+        self.script = root / "script" / "pilot.tsv"
+        self.lexicon_file = root / "lexicon" / "exceptions.tsv"
+        self.raw = root / "data" / "raw"
+        self.reviews_file = root / "data" / "studio.json"
+        self.runs = root / "runs"
+        self.app = root / "studio" / "dist" / "studio" / "browser"
+        self.lock = threading.Lock()
+
+    def reviews(self) -> dict:
+        if not self.reviews_file.is_file():
+            return {"checked": {}, "trials": {}}
+        return json.loads(self.reviews_file.read_text(encoding="utf-8"))
+
+    def clips(self) -> list[dict]:
+        lexicon, checked = load_lexicon(self.lexicon_file), self.reviews()["checked"]
+        return [self.clip(name, text, lexicon, checked.get(name) == text)
+                for name, text in read_script(self.script)]
+
+    def clip(self, name: str, text: str, lexicon: dict, checked: bool) -> dict:
+        path = self.raw / name
+        note = path.with_suffix(".txt")
+        stamps = tuple(f.stat().st_mtime_ns if f.is_file() else 0 for f in (path, note))
+        words = [{"word": word, "phones": " ".join(word_to_phones(word, lexicon)),
+                  "corrected": word.lower() in lexicon} for word in self.words(text)]
+        errors, warnings = check_clip(path, text, stamps, tuple((w, tuple(p)) for w, p in lexicon.items()))
+        status = ("missing" if not path.is_file() else "changed" if "text changed" in " ".join(errors)
+                  else "problem" if errors else "ready")
+        return {"name": name, "text": text, "checked": checked, "words": words, "status": status,
+                "notes": [] if status == "missing" else [*errors, *warnings], "version": str(stamps[0])}
+
+    def words(self, text: str) -> list[str]:
+        return [t for t in TOKEN.findall(normalize_text(text)) if t not in PUNCTUATION]
+
+    def clean(self, text: str) -> str:
+        """The text on one line; raises ValueError when the rules cannot read it."""
+        text = " ".join(str(text).split())
+        words = self.words(text)
+        if not words or len(text) > 300:
+            raise ValueError("Write a sentence of 1 to 300 characters.")
+        for word in words:
+            word_to_phones(word)
+        return text
+
+    def text_of(self, name: str) -> str:
+        return dict(read_script(self.script))[name]  # KeyError: no such clip
+
+    def add(self, text: str) -> None:
+        text = self.clean(text)
+        numbers = [int(m[1]) for name, _ in read_script(self.script) if (m := re.match(r"clip_(\d+)", name))]
+        old = self.script.read_text(encoding="utf-8")
+        write(self.script, f"{old.rstrip()}\nclip_{max(numbers, default=0) + 1:04}.wav\t{text}\n")
+
+    def edit(self, name: str, text: str, checked: bool) -> None:
+        self.text_of(name)
+        text = self.clean(text)
+        lines = self.script.read_text(encoding="utf-8").splitlines()
+        write(self.script, "\n".join(f"{name}\t{text}" if line.split("\t")[0] == name else line
+                                     for line in lines) + "\n")
+        reviews = self.reviews()
+        reviews["checked"].pop(name, None)
+        if checked:
+            reviews["checked"][name] = text
+        write(self.reviews_file, json.dumps(reviews, ensure_ascii=False, indent=1))
+
+    def record(self, name: str, wav: bytes, text: str) -> None:
+        self.text_of(name)
+        if wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
+            raise ValueError("The recording is not a WAV file.")
+        path = self.raw / name
+        if path.is_file():  # keep the earlier take
+            write(self.raw.parent / "takes" / f"{path.stem}-{time.time_ns()}.wav", path.read_bytes())
+        write(path, wav)
+        write(path.with_suffix(".txt"), text)
+
+    def keep(self, name: str) -> None:
+        """The person says: the recording still fits the corrected text."""
+        write((self.raw / name).with_suffix(".txt"), self.text_of(name))
+
+    def pronounce(self, word: str, phones: str) -> None:
+        """Save how a word sounds; empty phones go back to the spelling rules."""
+        word = unicodedata.normalize("NFC", str(word)).lower()
+        if not re.fullmatch(r"[^\W\d_]+", word):
+            raise ValueError("That is not one word.")
+        sounds = unicodedata.normalize("NFC", str(phones)).split()
+        if unknown := [p for p in sounds if p not in PHONES]:
+            raise ValueError(f"Unknown sound: {' '.join(unknown)}")
+        lines = [line for line in self.lexicon_file.read_text(encoding="utf-8").splitlines()
+                 if line.split("\t")[0].strip().lower() != word]
+        if sounds:
+            lines.append(f"{word}\t{' '.join(sounds)}\t# corrected in the studio")
+        write(self.lexicon_file, "\n".join(lines) + "\n")
+
+    def trials(self) -> list[dict]:
+        run = newest_run(self.runs)
+        texts, reviews = dict(read_script(self.script)), self.reviews()["trials"]
+        found = []
+        for file in run.glob("samples/*.wav") if run else ():
+            if match := SAMPLE.fullmatch(file.name):
+                clip = match[2] + ".wav"
+                review = reviews.get(f"{run.name}/{file.name}", {})
+                found.append({"name": file.name, "run": run.name, "step": int(match[1]), "clip": clip,
+                              "text": texts.get(clip, match[2]), "verdict": review.get("verdict", ""),
+                              "note": review.get("note", "")})
+        return sorted(found, key=lambda t: (-t["step"], t["clip"]))
+
+    def judge(self, name: str, verdict: str, note: str) -> None:
+        trial = next((t for t in self.trials() if t["name"] == name), None)
+        if not trial:
+            raise KeyError(name)
+        if verdict not in ("", "good", "wrong"):
+            raise ValueError("Choose good or wrong.")
+        reviews = self.reviews()
+        reviews["trials"][f"{trial['run']}/{name}"] = {"verdict": verdict, "note": str(note)[:500]}
+        write(self.reviews_file, json.dumps(reviews, ensure_ascii=False, indent=1))
+
+
+@lru_cache(maxsize=5000)
+def check_clip(path: Path, text: str, stamps: tuple, lexicon: tuple) -> tuple[list, list]:
+    """Checks a recording again only when it, its text or a pronunciation changed."""
+    _, errors, warnings = load_clip(path, text, {word: list(phones) for word, phones in lexicon})
+    return errors, warnings
+
+
+def studio_handler(studio: Studio) -> type:
+    class Handler(handler(studio.runs)):
+        def allowed(self) -> bool:
+            """Other websites open in the same browser must not reach the studio."""
+            origin = self.headers.get("Origin")
+            hosts = [urlsplit("//" + self.headers.get("Host", "")).hostname]
+            if origin:
+                hosts.append(urlsplit(origin).hostname)
+            if all(host in LOCAL for host in hosts):
+                return True
+            self.send_error(403)
+            return False
+
+        def do_GET(self) -> None:
+            if not self.allowed():
+                return
+            path = unquote(urlsplit(self.path).path)
+            if path == "/api/clips":
+                self.answer(studio.clips)
+            elif path == "/api/trials":
+                self.answer(studio.trials)
+            elif match := re.fullmatch(r"/api/clips/([^/]+)/recording", path):
+                file = studio.raw / match[1]
+                known = match[1] in dict(read_script(studio.script)) and file.is_file()
+                self.reply(file.read_bytes(), "audio/wav") if known else self.send_error(404)
+            elif path == "/training":
+                self.path = "/"
+                super().do_GET()
+            elif path == "/data" or path.startswith("/samples/"):
+                super().do_GET()
+            elif path.startswith("/api/"):
+                self.send_error(404)
+            else:
+                self.send_app(path)
+
+        def send_app(self, path: str) -> None:
+            file = (studio.app / path.lstrip("/")).resolve()
+            if not (file.is_file() and file.is_relative_to(studio.app.resolve())):
+                file = studio.app / "index.html"  # the app's own pages, such as /trials
+            if not file.is_file():
+                self.reply(b"The app is not built yet. Run: cd studio && pnpm install && pnpm build",
+                           "text/plain; charset=utf-8")
+                return
+            self.reply(file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream")
+
+        def do_POST(self) -> None:
+            self.change()
+
+        def do_PUT(self) -> None:
+            self.change()
+
+        def change(self) -> None:
+            if not self.allowed():
+                return
+            size = int(self.headers.get("Content-Length") or 0)
+            if size > MAX_BYTES:
+                self.send_error(413)
+                return
+            body, path = self.rfile.read(size), unquote(urlsplit(self.path).path)
+
+            def run() -> list | dict:
+                if match := re.fullmatch(r"/api/clips/([^/]+)/recording", path):
+                    studio.record(match[1], body, unquote(self.headers.get("X-Text", "")))
+                    return studio.clips()
+                data = json.loads(body or b"{}")
+                if path == "/api/clips":
+                    studio.add(data["text"])
+                elif match := re.fullmatch(r"/api/clips/([^/]+)/keep", path):
+                    studio.keep(match[1])
+                elif match := re.fullmatch(r"/api/clips/([^/]+)", path):
+                    studio.edit(match[1], data["text"], bool(data["checked"]))
+                elif path == "/api/words":
+                    studio.pronounce(data["word"], data["phones"])
+                elif match := re.fullmatch(r"/api/trials/([^/]+)", path):
+                    studio.judge(match[1], data["verdict"], data["note"])
+                    return studio.trials()
+                else:
+                    raise KeyError(path)
+                return studio.clips()
+
+            self.answer(run)
+
+        def answer(self, action) -> None:
+            try:
+                with studio.lock:
+                    body, code = action(), 200
+            except KeyError:
+                body, code = {"error": "Not found."}, 404
+            except ValueError as error:
+                body, code = {"error": str(error)}, 400
+            data = json.dumps(body, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+    return Handler
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Record and correct sentences in the browser.")
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), studio_handler(Studio()))
+    print(f"Open http://localhost:{args.port}  (Ctrl+C stops the studio)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

@@ -119,6 +119,30 @@ def read_script(path: Path) -> list[tuple[str, str]]:
     return clips
 
 
+def load_clip(path: Path, text: str, lexicon: dict) -> tuple[np.ndarray, list, list]:
+    """Read one recording of `text`: the clean audio, the errors and the warnings."""
+    empty = np.zeros(0)
+    if not path.is_file():
+        return empty, ["not recorded yet"], []
+    phones = text_to_phones(text, lexicon)
+    # The studio saves what was read aloud next to the recording.
+    note = path.with_suffix(".txt")
+    if note.is_file() and text_to_phones(note.read_text(encoding="utf-8"), lexicon) != phones:
+        return empty, ["the text changed after the recording"], []
+    try:
+        raw, rate = soundfile.read(path, always_2d=True)
+    except soundfile.LibsndfileError:
+        return empty, ["this is not a WAV file that can be read"], []
+    raw = raw.mean(axis=1)
+    common = math.gcd(rate, SAMPLE_RATE)
+    full = resample_poly(raw, SAMPLE_RATE // common, rate // common) if len(raw) else raw
+    audio = trim(full) if len(full) >= SAMPLE_RATE // 50 else full[:0]
+    errors, warnings = check(full, rate, audio, max(1, sum(p in PHONES for p in phones)))
+    if len(audio):
+        audio = audio * min(LEVEL / np.sqrt((audio**2).mean() + 1e-12), 0.95 / (np.abs(audio).max() + 1e-12))
+    return audio, errors, warnings
+
+
 def prepare(script: Path, raw_dir: Path, out: Path) -> int:
     """Prepare every clip of the script; returns how many can be used."""
     out.mkdir(parents=True, exist_ok=True)
@@ -128,27 +152,18 @@ def prepare(script: Path, raw_dir: Path, out: Path) -> int:
         phones = text_to_phones(text, lexicon)
         clip = Path(name).stem
         picture = ""
-        if not (raw_dir / name).is_file():
-            errors, warnings = ["not recorded yet"], []
-        else:
-            raw, rate = soundfile.read(raw_dir / name, always_2d=True)
-            raw = raw.mean(axis=1)
-            common = math.gcd(rate, SAMPLE_RATE)
-            full = resample_poly(raw, SAMPLE_RATE // common, rate // common) if len(raw) else raw
-            audio = trim(full) if len(full) >= SAMPLE_RATE // 50 else full[:0]
-            errors, warnings = check(full, rate, audio, sum(p in PHONES for p in phones))
-            if len(audio) > FFT:
-                audio = audio * min(LEVEL / np.sqrt((audio**2).mean()), 0.95 / np.abs(audio).max())
-                mel = spectrogram(audio)
-                picture = f'<img alt="Spectrogram" src="data:image/png;base64,{png(mel)}">'
-            if not errors:
-                soundfile.write(out / f"{clip}.wav", audio, SAMPLE_RATE, subtype="PCM_16")
-                np.save(out / f"{clip}.npy", mel)
-                ids = " ".join(str(SYMBOL_TO_ID[p]) for p in [BOS, *phones, EOS])
-                lines.append(f"{clip}\t{text}\t{ids}\n")
-                heard.update(phones)
-                seconds += len(audio) / SAMPLE_RATE
-                picture += f'<audio controls src="{html.escape(clip)}.wav"></audio>'
+        audio, errors, warnings = load_clip(raw_dir / name, text, lexicon)
+        if len(audio) > FFT:
+            mel = spectrogram(audio)
+            picture = f'<img alt="Spectrogram" src="data:image/png;base64,{png(mel)}">'
+        if not errors:
+            soundfile.write(out / f"{clip}.wav", audio, SAMPLE_RATE, subtype="PCM_16")
+            np.save(out / f"{clip}.npy", mel)
+            ids = " ".join(str(SYMBOL_TO_ID[p]) for p in [BOS, *phones, EOS])
+            lines.append(f"{clip}\t{text}\t{ids}\n")
+            heard.update(phones)
+            seconds += len(audio) / SAMPLE_RATE
+            picture += f'<audio controls src="{html.escape(clip)}.wav"></audio>'
         status = "PROBLEM" if errors else "CHECK" if warnings else "OK"
         notes = "; ".join([*errors, *warnings])
         print(f"{status:8} {name}  {notes}")

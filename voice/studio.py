@@ -11,11 +11,15 @@ import argparse
 import json
 import mimetypes
 import re
+import shutil
+import subprocess
+import sys
 import threading
 import time
 import unicodedata
 from functools import lru_cache
 from http.server import ThreadingHTTPServer
+from importlib.util import find_spec
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -23,8 +27,9 @@ from kreyol.g2p import TOKEN, load_lexicon, word_to_phones
 from kreyol.normalize import normalize_text
 from kreyol.phones import PHONES, PUNCTUATION
 from voice.dashboard import handler, newest_run, read_run
-from voice.prepare import ROOT, load_clip, read_script
+from voice.prepare import LEAST, ROOT, load_clip, read_script
 
+RUN = "wanga-neges"  # the folder in runs/ where the training of the studio is
 LOCAL = ("localhost", "127.0.0.1")
 MAX_BYTES = 50_000_000
 SAMPLE = re.compile(r"step_(\d+)_(.+)\.wav")  # step_012000_clip_0007.wav
@@ -47,6 +52,7 @@ class Studio:
         self.runs = root / "runs"
         self.app = root / "studio" / "dist" / "studio" / "browser"
         self.lock = threading.Lock()
+        self.process: subprocess.Popen | None = None
 
     def reviews(self) -> dict:
         if not self.reviews_file.is_file():
@@ -151,9 +157,37 @@ class Studio:
         metrics = run["metrics"]
         thin = max(1, len(metrics) // 200)
         last = metrics[-1] if metrics else {"step": 0, "time": 0}
-        return {"name": run["name"], "step": last["step"], "steps": run["steps"],
-                "running": run["now"] - last["time"] < 120,  # it reports every few seconds
+        ended = self.process.poll() if self.process else 0
+        log = self.runs / "training.log"
+        lines = log.read_text(encoding="utf-8").split("\n") if self.process and log.is_file() else []
+        said = next((line.strip() for line in reversed(lines) if line.strip()), "")
+        # A training that this studio did not start is seen by its newest report.
+        running = ended is None or (run["running"] and run["now"] - last["time"] < 120)
+        return {"name": run["name"], "step": last["step"], "steps": run["steps"], "running": running,
+                "stopping": running and (self.runs / RUN / "stop").is_file(),
+                "message": said[:300] if ended is None or ended else "",
                 "points": [[m["step"], m["loss"], m.get("check_loss")] for m in metrics[:-1:thin] + metrics[-1:]]}
+
+    def start(self) -> None:
+        """Start the training as a program of its own: it goes on when the studio is closed."""
+        if self.training()["running"]:
+            raise ValueError("The AI is already learning.")
+        ready = sum(clip["status"] == "ready" for clip in self.clips())
+        if ready < LEAST:
+            raise ValueError(f"Record at least {LEAST} good sentences first. You have {ready}.")
+        if not find_spec("torch"):
+            raise ValueError("Install the training tools first: pip install -r voice/requirements-train.txt")
+        command = [sys.executable, "-m", "voice.train", "--name", RUN]
+        if shutil.which("caffeinate"):  # a Mac stays awake while this runs
+            command = ["caffeinate", "-i", *command]
+        self.runs.mkdir(parents=True, exist_ok=True)
+        with (self.runs / "training.log").open("w", encoding="utf-8") as log:
+            self.process = subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=log, start_new_session=True)
+
+    def stop(self) -> None:
+        """The training looks for this file after every step, then saves and ends."""
+        if self.training()["running"]:
+            write(self.runs / RUN / "stop", "")
 
     def judge(self, name: str, verdict: str, note: str, words: list) -> None:
         """Save what a person heard; `words` are the positions of the wrong words."""
@@ -244,6 +278,9 @@ def studio_handler(studio: Studio) -> type:
                 if match := re.fullmatch(r"/api/clips/([^/]+)/recording", path):
                     studio.record(match[1], body, unquote(self.headers.get("X-Text", "")))
                     return studio.clips()
+                if path in ("/api/training/start", "/api/training/stop"):
+                    studio.start() if path.endswith("start") else studio.stop()
+                    return studio.training()
                 data = json.loads(body or b"{}")
                 if path == "/api/clips":
                     studio.add(data["text"])

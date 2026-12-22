@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Store } from './store';
 
@@ -45,16 +52,27 @@ const HEIGHT = 190;
             <h2>{{ training.running ? 'The AI is learning' : 'The AI is resting' }}</h2>
             <p>
               @if (training.running) {
-                Keep the Mac plugged in and awake.
+                Keep the Mac plugged in and open. You can close this page.
               } @else if (training.step) {
                 It learned until step {{ training.step.toLocaleString('en') }}.
               } @else {
                 It has not learned anything yet.
               }
-              The training program is the next thing we build.
             </p>
+            @if (training.message) {
+              <p>{{ training.message }}</p>
+            }
           </div>
-          <button type="button" class="main big" disabled>Start training</button>
+          <button
+            type="button"
+            class="main big"
+            [disabled]="busy() || training.stopping"
+            (click)="train(!training.running)"
+          >
+            {{
+              training.stopping ? 'Saving…' : training.running ? 'Stop training' : 'Start training'
+            }}
+          </button>
         </div>
         @if (curve(); as curve) {
           <svg
@@ -223,6 +241,8 @@ export class Home {
   protected readonly store = inject(Store);
   protected readonly verdict = { good: 'Good', wrong: 'Needs correction', open: 'Not judged' };
 
+  protected readonly busy = signal(false);
+
   protected readonly next = computed(() => this.store.clips()?.find((c) => c.status !== 'ready'));
 
   protected readonly steps = computed(() => {
@@ -267,6 +287,12 @@ export class Home {
     const path = (column: 1 | 2) => (line(column) ? `M${line(column)}` : '');
     return { learned: path(1), fresh: path(2) };
   });
+
+  protected async train(on: boolean): Promise<void> {
+    this.busy.set(true);
+    await this.store.train(on);
+    this.busy.set(false);
+  }
 
   constructor() {
     void this.store.loadClips();

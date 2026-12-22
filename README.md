@@ -7,7 +7,7 @@ first is **Wanga Nègès**, later ones Pipirit and Jako.
 **Plan for v0.1 (January 2027):** a first preview, fine-tuned from an existing open voice. The voice trained from
 scratch follows as v1.0.
 
-**Status:** step 1 of the roadmap – Kreyòl language foundation. No recordings and no model yet.
+**Status:** the studio and the training program work. No recordings and no Kreyòl voice yet.
 
 ## Roadmap
 
@@ -36,6 +36,29 @@ scratch follows as v1.0.
 | `lessons/` | small programs that explain how the model learns; start with `python3 lessons/01_durations.py` |
 
 Recordings (`data/`) and training runs (`runs/`) never go into git.
+
+## Training
+
+The voice learns on top of an open French voice. The program downloads it once (849 MB).
+
+```bash
+pip install -r voice/requirements-train.txt    # about 1 GB
+python3 -m voice.train --minutes 60            # or press "Start training" in the studio
+python3 -m voice.speak "Bonjou, kijan ou ye?"  # writes speech.wav; --base uses the French starting voice
+python3 -m voice.export                        # one file for websites and phones
+```
+
+It needs at least 10 good recordings to start and several hundred for a good voice. It saves when you stop it, and
+continues from there the next time.
+
+| File | What |
+|---|---|
+| `voice/model.py` | the voice with its five parts, and the judge |
+| `voice/data.py` | sounds as numbers, recordings in batches |
+| `voice/train.py` | the learning step, repeated thousands of times |
+| `voice/base.py` | downloads the starting voice |
+| `voice/speak.py`, `voice/export.py` | speaking, and the finished file |
+| `huggingface/` | drafts of the pages on Hugging Face |
 
 ## Check
 
@@ -77,4 +100,6 @@ Everyone who helps is named in [`CREDITS.md`](CREDITS.md), with the name they ch
 
 ## License
 
-Code: Apache-2.0 (see `LICENSE`). The voice model and the recordings get their own licenses when they exist.
+- **Code:** Apache-2.0 (see `LICENSE`)
+- **Voice v0.1:** planned as CC BY 4.0, the license of the starting voice
+- **Recordings:** private, never published

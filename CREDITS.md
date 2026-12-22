@@ -24,4 +24,12 @@ on Hugging Face and on the studio website.
    may be used for, under which license, and what happens if they change their mind.
 5. **Other people's work is named too.** The starting voice, its authors and its license are listed with each release.
 
-To be added, open an issue or a pull request with your role and the name you want to show.
+## Work of others that we build on
+
+- **Starting voice of v0.1:** French "siwis" from [Piper](https://huggingface.co/rhasspy/piper-voices), CC BY 4.0,
+  trained further by us. According to its model card it started from the Piper voice "hifi_tts_92". Recordings: SIWIS French
+  Speech Synthesis Database, University of Edinburgh, CC BY 4.0
+- **Method:** [VITS](https://arxiv.org/abs/2106.06103) by Jaehyeon Kim, Jungil Kong and Juhee Son; the sound maker is
+  [HiFi-GAN](https://arxiv.org/abs/2010.05646) by Jungil Kong, Jaehyeon Kim and Jaekyoung Bae
+
+To be added to the list of people, open an issue or a pull request with your role and the name you want to show.

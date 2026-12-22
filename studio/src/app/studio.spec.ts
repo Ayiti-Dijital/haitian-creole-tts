@@ -83,10 +83,14 @@ describe('studio', () => {
       [1, 9, null],
       [500, 4, 5],
     ];
-    await answer('/api/training', { name: 'r', step: 500, steps: 1000, running: true, points });
+    const training = { name: 'r', step: 500, steps: 1000, stopping: false, message: '', points };
+    await answer('/api/training', { ...training, running: true });
     expect(page.querySelector('h1')!.textContent).toBe('Moun b.wav');
     expect(page.textContent).toContain('The AI is learning');
     expect(page.querySelector('.learned')!.getAttribute('d')).toBe('M2.0 5.0L1000.0 185.0');
+    await click('Stop training');
+    await answer('/api/training/stop', { ...training, running: true, stopping: true });
+    expect(page.querySelector<HTMLButtonElement>('button.main')!.disabled).toBe(true);
     fixture.destroy();
   });
 

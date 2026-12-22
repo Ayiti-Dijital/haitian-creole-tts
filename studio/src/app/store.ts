@@ -38,6 +38,10 @@ export interface Training {
   step: number;
   steps: number | null;
   running: boolean;
+  /** Asked to stop; it still saves. */
+  stopping: boolean;
+  /** What the training program says while it starts, or why it ended. */
+  message: string;
   /** Step, mistakes on learned sentences, mistakes on new sentences. */
   points: [number, number, number | null][];
 }
@@ -62,6 +66,11 @@ export class Store {
 
   loadTraining(): Promise<boolean> {
     return this.run(this.http.get<Training>('/api/training'), this.training);
+  }
+
+  train(on: boolean): Promise<boolean> {
+    const url = `/api/training/${on ? 'start' : 'stop'}`;
+    return this.run(this.http.post<Training>(url, {}), this.training);
   }
 
   add(text: string): Promise<boolean> {

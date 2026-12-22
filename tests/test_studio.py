@@ -6,6 +6,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 try:
     import numpy as np
@@ -94,6 +95,26 @@ class StudioTest(unittest.TestCase):
         _, training = self.call("/api/training")
         self.assertEqual((training["step"], training["running"]), (1000, False))
         self.assertLessEqual(len(training["points"]), 201)
+
+    def test_training_needs_recordings(self):
+        self.assertEqual(self.call("/api/training/start", {}, "POST")[0], 400)
+        self.assertFalse(self.call("/api/training/stop", {}, "POST")[1]["running"])
+        self.assertFalse((self.root / "runs/wanga-neges").exists())
+
+    def test_start_and_stop_the_training(self):
+        studio = Studio(self.root)
+        studio.clips = lambda: [{"status": "ready"}] * 10
+        with mock.patch("voice.studio.find_spec"), mock.patch("voice.studio.subprocess.Popen") as program:
+            program.return_value.poll.return_value = None
+            studio.start()
+            self.assertIn("voice.train", program.call_args.args[0])
+            self.assertTrue(studio.training()["running"])
+            self.assertRaises(ValueError, studio.start)
+            studio.stop()
+            self.assertTrue(studio.training()["stopping"])
+            (self.root / "runs/training.log").write_text("Only 3 good recordings.\n")
+            program.return_value.poll.return_value = 1
+            self.assertEqual(studio.training()["message"], "Only 3 good recordings.")
 
     def test_other_websites_are_refused(self):
         self.assertEqual(self.call("/api/clips", {"text": "Wi."}, "POST", Origin="https://example.com")[0], 403)

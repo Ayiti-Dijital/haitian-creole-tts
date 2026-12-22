@@ -31,7 +31,7 @@ def read_run(runs: Path) -> dict:
     """Everything the page shows about the newest run."""
     run = newest_run(runs)
     if not run:
-        return {"name": None, "metrics": [], "samples": [], "steps": None, "now": time.time()}
+        return {"name": None, "metrics": [], "samples": [], "steps": None, "running": False, "now": time.time()}
     metrics = []
     for line in (run / "metrics.jsonl").read_text(encoding="utf-8").splitlines():
         try:
@@ -39,11 +39,11 @@ def read_run(runs: Path) -> dict:
         except json.JSONDecodeError:
             continue  # the training is writing this line right now
     config = run / "config.json"
-    steps = json.loads(config.read_text(encoding="utf-8")).get("steps") if config.is_file() else None
+    plan = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
     samples = sorted((file.name for file in run.glob("samples/*.wav")), reverse=True)
     thin = max(1, len(metrics) // 1000)  # the chart needs no more points than that
     return {"name": run.name, "metrics": metrics[:-1:thin] + metrics[-1:], "samples": samples[:20],
-            "steps": steps, "now": time.time()}
+            "steps": plan.get("steps"), "running": plan.get("running", True), "now": time.time()}
 
 
 def make_demo(runs: Path) -> None:

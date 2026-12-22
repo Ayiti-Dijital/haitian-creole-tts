@@ -1,0 +1,5 @@
+# Everything for learning and for making the finished file. About 1 GB.
+-r requirements.txt
+torch>=2.8
+onnx
+onnxruntime

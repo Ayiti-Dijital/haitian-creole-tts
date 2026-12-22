@@ -30,6 +30,7 @@ SAMPLE_RATE = 22050  # numbers per second of audio
 FFT = 1024           # size of the window we look through (46 ms)
 HOP = 256            # how far the window moves each time (12 ms)
 MELS = 80            # rows of the picture, from low to high pitch
+LEAST = 10           # recordings needed before training makes sense
 LEVEL = 0.08         # every clip gets the same loudness (RMS)
 
 

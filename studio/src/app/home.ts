@@ -127,11 +127,11 @@ const HEIGHT = 190;
     }
     .number {
       font:
-        700 40px/1.1 Georgia,
+        700 36px/1.2 Georgia,
         serif;
     }
     small {
-      font-size: 20px;
+      font-size: 17px;
       color: var(--soft);
     }
     .bar {

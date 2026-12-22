@@ -47,7 +47,8 @@ python3.12 -m unittest discover -s tests
 
 ## Recording studio
 
-Correct the sentences and pronunciations, record them, and judge what the AI says. Everything stays on your computer.
+Four screens: Home (progress and training curve), Sentences, Record (one sentence at a time, with its text and
+sounds) and Listen (mark the words the AI says wrong). Everything stays on your computer.
 The app needs Node `^22.22.3`, `^24.15.0` or `>=26` and pnpm.
 
 ```bash

@@ -8,9 +8,9 @@ correction in the last column. When you have your dictionary, use it to **check*
 The symbols are only labels for the model: it learns how each one sounds from your recordings. What matters is that
 the same sound always gets the same symbol.
 
-## 1. The 32 letters and letter groups
+## 1. The 32 sounds and how they are written
 
-| Letter | Example | Read by the rules as | Your check |
+| Written | Example | Read by the rules as | Your check |
 |---|---|---|---|
 | **a** | papa | p a p a | |
 | **an** | manman | m ã m ã | |

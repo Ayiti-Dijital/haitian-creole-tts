@@ -2,10 +2,13 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { encodeWav } from './recorder';
+import { Home } from './home';
+import { Listen } from './listen';
+import { Record } from './record';
 import { Sentences } from './sentences';
 import { Clip, Trial } from './store';
-import { Trials } from './trials';
 
 const word = { word: 'moun', phones: 'm u n', corrected: false };
 const clip = (name: string, more: Partial<Clip> = {}): Clip => ({
@@ -24,13 +27,19 @@ describe('studio', () => {
   let page: HTMLElement;
   let fixture: ComponentFixture<unknown>;
 
-  async function open(component: Type<unknown>, url: string, data: unknown): Promise<void> {
+  async function open(
+    component: Type<unknown>,
+    url: string,
+    data: unknown,
+    inputs: { [name: string]: unknown } = {},
+  ): Promise<void> {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(component);
     page = fixture.nativeElement as HTMLElement;
+    for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
     await answer(url, data);
   }
 
@@ -50,25 +59,49 @@ describe('studio', () => {
     await fixture.whenStable();
   }
 
+  const trial: Trial = {
+    name: 'step_1_a.wav',
+    run: 'r',
+    step: 1,
+    clip: 'a.wav',
+    text: 'Moun yo la.',
+    verdict: '',
+    note: '',
+    words: [],
+  };
+
   it('shows recorded and missing sentences in their own lists', async () => {
     await open(Sentences, '/api/clips', [clip('a.wav'), clip('b.wav', { status: 'ready' })]);
-    expect(page.textContent).toContain('1 of 2 recorded');
-    await click('Not recorded');
-    expect([...page.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Moun a.wav']);
+    await click('Not recorded (1)');
+    expect([...page.querySelectorAll('.text')].map((t) => t.textContent)).toEqual(['Moun a.wav']);
+  });
+
+  it('shows the next sentence and the progress', async () => {
+    await open(Home, '/api/clips', [clip('a.wav', { status: 'ready' }), clip('b.wav')]);
+    await answer('/api/trials', [trial]);
+    const points = [
+      [1, 9, null],
+      [500, 4, 5],
+    ];
+    await answer('/api/training', { name: 'r', step: 500, steps: 1000, running: true, points });
+    expect(page.querySelector('h1')!.textContent).toBe('Moun b.wav');
+    expect(page.textContent).toContain('The AI is learning');
+    expect(page.querySelector('.learned')!.getAttribute('d')).toBe('M2.0 5.0L1000.0 185.0');
+    fixture.destroy();
   });
 
   it('saves a corrected text', async () => {
-    await open(Sentences, '/api/clips', [clip('a.wav')]);
-    await click('Edit text');
+    await open(Record, '/api/clips', [clip('a.wav')], { name: 'a.wav' });
+    await click('Correct the text');
     page.querySelector('textarea')!.value = 'Moun yo';
     await click('Save text');
     const sent = await answer('/api/clips/a.wav', [clip('a.wav', { text: 'Moun yo' })]);
     expect(sent).toEqual({ text: 'Moun yo', checked: true });
-    expect(page.querySelector('h2')!.textContent).toBe('Moun yo');
+    expect(page.querySelector('h1')!.textContent).toBe('Moun yo');
   });
 
   it('saves a corrected pronunciation', async () => {
-    await open(Sentences, '/api/clips', [clip('a.wav')]);
+    await open(Record, '/api/clips', [clip('a.wav')], { name: 'a.wav' });
     await click('Pronunciation of moun');
     await click('ũ');
     await click('Save for every sentence');
@@ -78,21 +111,15 @@ describe('studio', () => {
     });
   });
 
-  it('offers to record a sentence the AI says wrong', async () => {
-    const trial: Trial = {
-      name: 'step_1_a.wav',
-      run: 'r',
-      step: 1,
-      clip: 'a.wav',
-      text: 'Moun',
-      verdict: '',
-      note: '',
-    };
-    await open(Trials, '/api/trials', [trial]);
-    await answer('/api/clips', [clip('a.wav')]);
-    await click('Needs correction');
-    await answer('/api/trials/step_1_a.wav', [{ ...trial, verdict: 'wrong' }]);
-    expect(page.querySelector('wn-sentence-card')).not.toBeNull();
+  it('saves which words the AI says wrong', async () => {
+    await open(Listen, '/api/clips', [clip('a.wav')]);
+    await answer('/api/trials', [trial]);
+    await click('yo');
+    await click('Save, next trial');
+    const saved = { ...trial, verdict: 'wrong', words: [1] };
+    const sent = await answer('/api/trials/step_1_a.wav', [saved]);
+    expect(sent).toEqual({ verdict: 'wrong', note: '', words: [1] });
+    expect(page.textContent).toContain('You judged every trial');
   });
 
   it('writes a WAV file', async () => {

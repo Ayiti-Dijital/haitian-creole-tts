@@ -1,6 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { SentenceCard } from './sentence-card';
+import { RouterLink } from '@angular/router';
 import { Clip, Store } from './store';
+
+const STATUS = {
+  missing: 'Not recorded',
+  ready: 'Recorded',
+  problem: 'Record again',
+  changed: 'Text changed',
+};
 
 const FILTERS: { name: string; test: (clip: Clip) => boolean }[] = [
   { name: 'All', test: () => true },
@@ -10,31 +17,33 @@ const FILTERS: { name: string; test: (clip: Clip) => boolean }[] = [
   { name: 'Record again', test: (clip) => clip.status === 'problem' || clip.status === 'changed' },
 ];
 
-/** The list of sentences: correct them, then record them. */
+/** Every sentence and its state. A click opens it for correcting and recording. */
 @Component({
-  imports: [SentenceCard],
+  imports: [RouterLink],
   selector: 'wn-sentences',
   template: `
     <h1>Sentences</h1>
-    @if (store.clips(); as clips) {
-      <p>{{ recorded() }} of {{ clips.length }} recorded, {{ checked() }} texts checked.</p>
-      <progress
-        [value]="recorded()"
-        [max]="clips.length"
-        aria-label="Recorded sentences"
-      ></progress>
+    @if (store.clips()) {
       <div class="row filters">
         @for (item of filters(); track item.name; let i = $index) {
-          <button type="button" [attr.aria-pressed]="i === filter()" (click)="show(i)">
+          <button type="button" [attr.aria-pressed]="i === filter()" (click)="filter.set(i)">
             {{ item.name }} ({{ item.count }})
           </button>
         }
       </div>
-      @for (clip of shown(); track clip.name) {
-        <wn-sentence-card [clip]="clip" />
-      } @empty {
-        <p class="soft">Nothing here.</p>
-      }
+      <ul>
+        @for (clip of shown(); track clip.name) {
+          <li>
+            <a [routerLink]="['/record', clip.name]">
+              <span class="text">{{ clip.text }}</span>
+              <span class="soft">{{ clip.checked ? 'Text is correct' : 'Check the text' }}</span>
+              <b class="{{ clip.status }}">{{ status[clip.status] }}</b>
+            </a>
+          </li>
+        } @empty {
+          <li class="soft">Nothing here.</li>
+        }
+      </ul>
       <form class="row" (submit)="$event.preventDefault(); add(text)">
         <input
           #text
@@ -44,67 +53,83 @@ const FILTERS: { name: string; test: (clip: Clip) => boolean }[] = [
         />
         <button class="main">Add</button>
       </form>
-    } @else if (!store.error()) {
-      <p>Loading…</p>
     }
   `,
   styles: `
-    h1 {
-      font-size: 36px;
-    }
-    progress {
-      width: 100%;
-      height: 12px;
-      accent-color: var(--gold);
-    }
     .filters {
-      margin-block: 16px 24px;
+      margin-block: 20px 24px;
     }
-    form {
+    ul {
+      list-style: none;
+      margin: 0 0 28px;
+      padding: 0;
+      border-bottom: 1px solid var(--line);
+    }
+    li {
       border-top: 1px solid var(--line);
-      padding-top: 20px;
+    }
+    li a {
+      display: grid;
+      grid-template-columns: 1fr 130px 120px;
+      gap: 2px 24px;
+      align-items: baseline;
+      padding: 14px 0;
+      color: inherit;
+      text-decoration: none;
+    }
+    li a:hover .text {
+      text-decoration: underline;
+    }
+    .text {
+      font-size: 20px;
+    }
+    b.ready {
+      color: var(--good);
+    }
+    b.problem,
+    b.changed {
+      color: var(--red);
+    }
+    b.missing {
+      color: var(--soft);
     }
     input {
       flex: 1 1 260px;
       width: auto;
+    }
+    @media (max-width: 640px) {
+      li a {
+        grid-template-columns: 1fr 1fr;
+      }
+      .text {
+        grid-column: 1 / -1;
+      }
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Sentences {
   protected readonly store = inject(Store);
+  protected readonly status = STATUS;
   protected readonly filter = signal(0);
-  /** The clips of the chosen list. They stay in place while you work on them. */
-  private readonly names = signal<Set<string> | null>(null);
-
-  protected readonly recorded = computed(() => this.count((clip) => clip.status === 'ready'));
-  protected readonly checked = computed(() => this.count((clip) => clip.checked));
   protected readonly filters = computed(() =>
-    FILTERS.map(({ name, test }) => ({ name, count: this.count(test) })),
+    FILTERS.map(({ name, test }) => ({
+      name,
+      count: (this.store.clips() ?? []).filter(test).length,
+    })),
   );
-  protected readonly shown = computed(() => {
-    const names = this.names();
-    return (this.store.clips() ?? []).filter((clip) => !names || names.has(clip.name));
-  });
+  protected readonly shown = computed(() =>
+    (this.store.clips() ?? []).filter(FILTERS[this.filter()].test),
+  );
 
   constructor() {
     void this.store.loadClips();
   }
 
-  protected show(index: number): void {
-    this.filter.set(index);
-    const clips = (this.store.clips() ?? []).filter(FILTERS[index].test);
-    this.names.set(index ? new Set(clips.map((clip) => clip.name)) : null);
-  }
-
   protected async add(input: HTMLInputElement): Promise<void> {
     if (input.value.trim() && (await this.store.add(input.value))) {
       input.value = '';
-      this.show(0);
+      this.filter.set(0);
     }
-  }
-
-  private count(test: (clip: Clip) => boolean): number {
-    return (this.store.clips() ?? []).filter(test).length;
   }
 }

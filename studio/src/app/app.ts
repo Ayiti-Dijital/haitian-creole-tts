@@ -8,13 +8,14 @@ import { Store } from './store';
   template: `
     <header>
       <div class="wrap bar">
-        <b>Wanga Nègès studio</b>
+        <b>Wanga Nègès Studio</b>
         <nav>
           <a routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }"
-            >Sentences</a
+            >Home</a
           >
-          <a routerLink="/trials" routerLinkActive="on">AI trials</a>
-          <a href="/training">Training</a>
+          <a routerLink="/sentences" routerLinkActive="on">Sentences</a>
+          <a routerLink="/record" routerLinkActive="on">Record</a>
+          <a routerLink="/listen" routerLinkActive="on">Listen</a>
         </nav>
       </div>
     </header>

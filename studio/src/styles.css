@@ -23,6 +23,13 @@ body {
     16px/1.5 system-ui,
     sans-serif;
 }
+h1 {
+  font-size: clamp(32px, 5vw, 52px);
+  text-wrap: balance;
+}
+h2 {
+  font-size: 28px;
+}
 h1,
 h2 {
   font-family: 'Iowan Old Style', Palatino, Georgia, serif;
@@ -30,7 +37,7 @@ h2 {
   margin: 0;
 }
 .wrap {
-  max-width: 1000px;
+  max-width: 1160px;
   margin: auto;
   padding-inline: max(4vw, 16px);
 }
@@ -85,13 +92,30 @@ textarea {
   color: var(--red);
   font-weight: 600;
 }
-audio {
-  flex: 1 1 260px;
-  height: 44px;
+a.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 10px 22px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
 }
-article {
-  border-top: 1px solid var(--line);
-  padding-block: 20px;
-  display: grid;
-  gap: 12px;
+a.rec {
+  background: #d21034;
+  border-color: #d21034;
+  color: #fff;
+}
+.big {
+  min-height: 60px;
+  padding: 14px 32px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.panel {
+  background: var(--tint);
+  border-radius: 14px;
+  padding: clamp(18px, 3vw, 32px);
 }

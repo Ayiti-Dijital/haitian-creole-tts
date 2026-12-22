@@ -22,7 +22,7 @@ from urllib.parse import unquote, urlsplit
 from kreyol.g2p import TOKEN, load_lexicon, word_to_phones
 from kreyol.normalize import normalize_text
 from kreyol.phones import PHONES, PUNCTUATION
-from voice.dashboard import handler, newest_run
+from voice.dashboard import handler, newest_run, read_run
 from voice.prepare import ROOT, load_clip, read_script
 
 LOCAL = ("localhost", "127.0.0.1")
@@ -142,17 +142,32 @@ class Studio:
                 review = reviews.get(f"{run.name}/{file.name}", {})
                 found.append({"name": file.name, "run": run.name, "step": int(match[1]), "clip": clip,
                               "text": texts.get(clip, match[2]), "verdict": review.get("verdict", ""),
-                              "note": review.get("note", "")})
+                              "note": review.get("note", ""), "words": review.get("words", [])})
         return sorted(found, key=lambda t: (-t["step"], t["clip"]))
 
-    def judge(self, name: str, verdict: str, note: str) -> None:
+    def training(self) -> dict:
+        """How far the newest training is, with at most 200 points of its curve."""
+        run = read_run(self.runs)
+        metrics = run["metrics"]
+        thin = max(1, len(metrics) // 200)
+        last = metrics[-1] if metrics else {"step": 0, "time": 0}
+        return {"name": run["name"], "step": last["step"], "steps": run["steps"],
+                "running": run["now"] - last["time"] < 120,  # it reports every few seconds
+                "points": [[m["step"], m["loss"], m.get("check_loss")] for m in metrics[:-1:thin] + metrics[-1:]]}
+
+    def judge(self, name: str, verdict: str, note: str, words: list) -> None:
+        """Save what a person heard; `words` are the positions of the wrong words."""
         trial = next((t for t in self.trials() if t["name"] == name), None)
         if not trial:
             raise KeyError(name)
         if verdict not in ("", "good", "wrong"):
             raise ValueError("Choose good or wrong.")
+        count = len(trial["text"].split())
+        if not isinstance(words, list) or any(type(w) is not int or not 0 <= w < count for w in words):
+            raise ValueError("These words are not in the sentence.")
         reviews = self.reviews()
-        reviews["trials"][f"{trial['run']}/{name}"] = {"verdict": verdict, "note": str(note)[:500]}
+        reviews["trials"][f"{trial['run']}/{name}"] = {
+            "verdict": verdict, "note": str(note)[:500], "words": sorted(set(words))}
         write(self.reviews_file, json.dumps(reviews, ensure_ascii=False, indent=1))
 
 
@@ -184,6 +199,8 @@ def studio_handler(studio: Studio) -> type:
                 self.answer(studio.clips)
             elif path == "/api/trials":
                 self.answer(studio.trials)
+            elif path == "/api/training":
+                self.answer(studio.training)
             elif match := re.fullmatch(r"/api/clips/([^/]+)/recording", path):
                 file = studio.raw / match[1]
                 known = match[1] in dict(read_script(studio.script)) and file.is_file()
@@ -201,7 +218,7 @@ def studio_handler(studio: Studio) -> type:
         def send_app(self, path: str) -> None:
             file = (studio.app / path.lstrip("/")).resolve()
             if not (file.is_file() and file.is_relative_to(studio.app.resolve())):
-                file = studio.app / "index.html"  # the app's own pages, such as /trials
+                file = studio.app / "index.html"
             if not file.is_file():
                 self.reply(b"The app is not built yet. Run: cd studio && pnpm install && pnpm build",
                            "text/plain; charset=utf-8")
@@ -237,7 +254,7 @@ def studio_handler(studio: Studio) -> type:
                 elif path == "/api/words":
                     studio.pronounce(data["word"], data["phones"])
                 elif match := re.fullmatch(r"/api/trials/([^/]+)", path):
-                    studio.judge(match[1], data["verdict"], data["note"])
+                    studio.judge(match[1], data["verdict"], data["note"], data["words"])
                     return studio.trials()
                 else:
                     raise KeyError(path)

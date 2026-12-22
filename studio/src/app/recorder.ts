@@ -23,6 +23,27 @@ export function encodeWav(samples: Float32Array, rate: number): Blob {
   return new Blob([view.buffer], { type: 'audio/wav' });
 }
 
+export const BARS = 60;
+
+/** The loudest value in each of 60 equal parts of the recording. */
+function shape(samples: Float32Array): number[] {
+  const size = Math.max(1, Math.ceil(samples.length / BARS));
+  return Array.from({ length: BARS }, (_, i) =>
+    loudest(samples.subarray(i * size, (i + 1) * size)),
+  );
+}
+
+function loudest(samples: Float32Array): number {
+  return samples.reduce((top, sample) => Math.max(top, Math.abs(sample)), 0);
+}
+
+export interface Take {
+  wav: Blob;
+  seconds: number;
+  /** The shape of the sound, for the picture. */
+  bars: number[];
+}
+
 const WORKLET = `registerProcessor('recorder', class extends AudioWorkletProcessor {
   process([input]) {
     if (input[0]) this.port.postMessage(input[0].slice());
@@ -35,8 +56,8 @@ const WORKLET = `registerProcessor('recorder', class extends AudioWorkletProcess
 export class Recorder {
   /** The clip being recorded: only one at a time. */
   readonly active = signal<string | null>(null);
-  /** Loudness from 0 to 1. */
-  readonly level = signal(0);
+  /** The newest loudness values, each from 0 to 1. */
+  readonly bars = signal<number[]>([]);
 
   private stream?: MediaStream;
   private context?: AudioContext;
@@ -46,6 +67,7 @@ export class Recorder {
     if (this.active()) return;
     this.active.set(clip);
     this.pieces = [];
+    this.bars.set(Array(BARS).fill(0));
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -62,7 +84,9 @@ export class Recorder {
       const node = new AudioWorkletNode(this.context, 'recorder');
       node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
         this.pieces.push(data);
-        if (this.pieces.length % 8 === 0) this.level.set(Math.max(...data.map(Math.abs)));
+        if (this.pieces.length % 16 === 0) {
+          this.bars.update((bars) => [...bars.slice(1), loudest(data)]);
+        }
       };
       this.context.createMediaStreamSource(this.stream).connect(node);
     } catch (error) {
@@ -71,7 +95,7 @@ export class Recorder {
     }
   }
 
-  async stop(): Promise<Blob> {
+  async stop(): Promise<Take> {
     const rate = this.context?.sampleRate ?? 48000;
     await this.close();
     const samples = new Float32Array(this.pieces.reduce((sum, piece) => sum + piece.length, 0));
@@ -80,14 +104,13 @@ export class Recorder {
       samples.set(piece, at);
       at += piece.length;
     }
-    return encodeWav(samples, rate);
+    return { wav: encodeWav(samples, rate), seconds: samples.length / rate, bars: shape(samples) };
   }
 
   private async close(): Promise<void> {
     this.stream?.getTracks().forEach((track) => track.stop());
     await this.context?.close();
     this.stream = this.context = undefined;
-    this.level.set(0);
     this.active.set(null);
   }
 }

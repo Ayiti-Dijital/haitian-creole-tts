@@ -29,6 +29,17 @@ export interface Trial {
   text: string;
   verdict: '' | 'good' | 'wrong';
   note: string;
+  /** Positions of the words that sound wrong. */
+  words: number[];
+}
+
+export interface Training {
+  name: string | null;
+  step: number;
+  steps: number | null;
+  running: boolean;
+  /** Step, mistakes on learned sentences, mistakes on new sentences. */
+  points: [number, number, number | null][];
 }
 
 /** The sentences and AI trials, loaded from and saved to voice/studio.py on this computer. */
@@ -38,6 +49,7 @@ export class Store {
 
   readonly clips = signal<Clip[] | null>(null);
   readonly trials = signal<Trial[] | null>(null);
+  readonly training = signal<Training | null>(null);
   readonly error = signal('');
 
   loadClips(): Promise<boolean> {
@@ -46,6 +58,10 @@ export class Store {
 
   loadTrials(): Promise<boolean> {
     return this.run(this.http.get<Trial[]>('/api/trials'), this.trials);
+  }
+
+  loadTraining(): Promise<boolean> {
+    return this.run(this.http.get<Training>('/api/training'), this.training);
   }
 
   add(text: string): Promise<boolean> {
@@ -73,9 +89,10 @@ export class Store {
     return this.run(this.http.put<Clip[]>(`${this.path(name)}/keep`, {}), this.clips);
   }
 
-  judge(name: string, verdict: Trial['verdict'], note: string): Promise<boolean> {
+  judge(name: string, words: number[], note: string): Promise<boolean> {
     const url = `/api/trials/${encodeURIComponent(name)}`;
-    return this.run(this.http.put<Trial[]>(url, { verdict, note }), this.trials);
+    const verdict = words.length || note ? 'wrong' : 'good';
+    return this.run(this.http.put<Trial[]>(url, { verdict, note, words }), this.trials);
   }
 
   path(name: string): string {

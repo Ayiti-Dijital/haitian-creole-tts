@@ -81,9 +81,19 @@ class StudioTest(unittest.TestCase):
 
     def test_judge_a_trial(self):
         name = "step_000500_clip_0001.wav"
-        _, trials = self.call(f"/api/trials/{name}", {"verdict": "wrong", "note": "yo"})
+        _, trials = self.call(f"/api/trials/{name}", {"verdict": "wrong", "note": "yo", "words": [1]})
+        self.assertEqual(trials[0]["words"], [1])
         self.assertEqual((trials[0]["text"], trials[0]["verdict"], trials[0]["note"]), ("Moun yo la.", "wrong", "yo"))
-        self.assertEqual(self.call("/api/trials/no.wav", {"verdict": "good", "note": ""})[0], 404)
+        self.assertEqual(self.call("/api/trials/no.wav", {"verdict": "good", "note": "", "words": []})[0], 404)
+        self.assertEqual(self.call(f"/api/trials/{name}", {"verdict": "wrong", "note": "", "words": [3]})[0], 400)
+
+    def test_training_progress(self):
+        self.assertEqual(self.call("/api/training")[1]["points"], [])
+        rows = [{"step": n, "loss": 9.0, "check_loss": 9.5, "time": 1} for n in range(1, 1001)]
+        (self.root / "runs/a/metrics.jsonl").write_text("\n".join(map(json.dumps, rows)))
+        _, training = self.call("/api/training")
+        self.assertEqual((training["step"], training["running"]), (1000, False))
+        self.assertLessEqual(len(training["points"]), 201)
 
     def test_other_websites_are_refused(self):
         self.assertEqual(self.call("/api/clips", {"text": "Wi."}, "POST", Origin="https://example.com")[0], 403)

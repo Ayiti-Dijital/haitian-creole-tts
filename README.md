@@ -26,6 +26,7 @@ first is **Wanga Nègès**, later ones Pipirit and Jako.
 | `lexicon/exceptions.tsv` | words the rules read wrong (our own entries only, never copied from a dictionary) |
 | `lexicon/*_draft.tsv` | generated review lists (words from our own texts, numbers) |
 | `tools/build_review_sheets.py` | rebuilds the review lists |
+| `lessons/` | small programs that explain how the model learns; start with `python3 lessons/01_durations.py` |
 
 Recordings (`data/`) and training runs (`runs/`) never go into git.
 
